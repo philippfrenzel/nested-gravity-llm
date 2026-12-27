@@ -58,6 +58,7 @@ class ExperimentConfig:
     use_nested_bridges: bool = False
     bridge_strength: float = 1.0
     use_repulsion: bool = False
+    normalize_local_force: bool = False
     output_root: str = "outputs"
     config_path: Optional[str] = None
     checkpoint_path: Optional[str] = None

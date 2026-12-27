@@ -32,6 +32,7 @@ class NestedGravitationalLM(nn.Module):
         use_nested_bridges: bool = False,
         bridge_strength: float = 1.0,
         use_repulsion: bool = False,
+        normalize_local_force: bool = False,
         **_: Dict,
     ) -> None:
         super().__init__()
@@ -54,6 +55,7 @@ class NestedGravitationalLM(nn.Module):
         self.use_nested_bridges = use_nested_bridges
         self.bridge_strength = bridge_strength
         self.use_repulsion = use_repulsion
+        self.normalize_local_force = normalize_local_force
 
         if use_nested_bridges:
             if num_parent_centers < 1:
@@ -110,6 +112,24 @@ class NestedGravitationalLM(nn.Module):
             (relative_density - self.universe_density_threshold) * self.universe_switch_sharpness
         )
         return relative_density, switch
+
+    def _combine_local_force(
+        self,
+        gate: torch.Tensor,
+        kernel: torch.Tensor,
+        direction: torch.Tensor,
+        values: torch.Tensor,
+    ) -> torch.Tensor:
+        """Unclipped pull of the neighbors, shape (batch, hidden).
+
+        gate and kernel are (batch, neighbors), direction and values are
+        (batch, neighbors, hidden). With normalize_local_force the sum is divided
+        by the total kernel weight, so it does not grow with the neighbor count.
+        """
+        force = ((gate * kernel).unsqueeze(-1) * direction * values).sum(dim=1)
+        if self.normalize_local_force:
+            force = force / kernel.sum(dim=1, keepdim=True).clamp_min(1e-8)
+        return force
 
     def _update_centers(
         self,
@@ -203,7 +223,7 @@ class NestedGravitationalLM(nn.Module):
                 gate = torch.sigmoid(self.local_gate(gate_input)).squeeze(-1)
                 direction = torch.tanh(self.local_direction(delta))
                 values = self.local_value(prev_hidden)
-                raw_force = ((gate * kernel).unsqueeze(-1) * direction * values).sum(dim=1)
+                raw_force = self._combine_local_force(gate, kernel, direction, values)
                 local_force = torch.clamp(raw_force, min=-self.force_clip, max=self.force_clip)
                 clipped_fraction.append((raw_force.abs() > self.force_clip).float().mean())
                 interaction_trace[t, start : start + prev_hidden.size(1)] = (gate[0] * kernel[0]).detach()

@@ -72,6 +72,27 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(tuple(model.center_values.shape), (4, 32))
         self.assertFalse(torch.equal(model.center_values, torch.ones(4, 32)))
 
+    def test_normalized_local_force_ignores_the_neighbor_count(self):
+        model = NestedGravitationalLM(vocab_size=16, hidden_dim=2, normalize_local_force=True)
+
+        def force(neighbors):
+            gate = torch.full((1, neighbors), 0.5)
+            kernel = torch.full((1, neighbors), 4.0)
+            direction = torch.tensor([1.0, -1.0]).expand(1, neighbors, 2)
+            values = torch.tensor([2.0, 3.0]).expand(1, neighbors, 2)
+            return model._combine_local_force(gate, kernel, direction, values)
+
+        self.assertTrue(torch.allclose(force(1), torch.tensor([[1.0, -1.5]])))
+        self.assertTrue(torch.allclose(force(16), force(1)))
+
+    def test_local_force_normalization_is_off_by_default(self):
+        model = NestedGravitationalLM(vocab_size=16, hidden_dim=2)
+        ones = torch.ones(1, 3)
+
+        force = model._combine_local_force(ones, ones, torch.ones(1, 3, 2), torch.ones(1, 3, 2))
+
+        self.assertTrue(torch.equal(force, torch.full((1, 2), 3.0)))
+
 
 if __name__ == "__main__":
     unittest.main()

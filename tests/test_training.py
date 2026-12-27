@@ -222,6 +222,12 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(build_config(SimpleNamespace()).text_anchor_fraction, 0.0)
         self.assertEqual(build_config(SimpleNamespace(config=str(profile))).text_anchor_fraction, 0.25)
 
+    def test_only_the_cinderella_profile_normalizes_the_local_force(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+
+        self.assertFalse(build_config(SimpleNamespace()).normalize_local_force)
+        self.assertTrue(build_config(SimpleNamespace(config=str(profile))).normalize_local_force)
+
 
 if __name__ == "__main__":
     unittest.main()
