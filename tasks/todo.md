@@ -24,7 +24,7 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
 
 ## Phase 2: Verbesserung bis zum lesbaren Satz
 
-- [ ] **Task 3: Zentren je Sequenz führen**
+- [x] **Task 3: Zentren je Sequenz führen**
   - Bei gleichem Ausgangszustand liefert eine Zeile im 16er-Batch dieselben Logits wie allein (Toleranz 1e-5), mit und ohne Brücken. Der Test schlägt vor der Änderung fehl.
   - Form und Namen in `state_dict` bleiben gleich. Ein Checkpoint im alten Format lässt sich laden.
   - Kausalitäts- und Formtests bestehen. Gradienten sind endlich und ein Trainingsschritt verändert die Gewichte.

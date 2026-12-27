@@ -57,6 +57,21 @@ class ShapeTests(unittest.TestCase):
         self.assertGreater(dense_density.item(), uniform_density.item())
         self.assertGreater(dense_switch.item(), uniform_switch.item())
 
+    def test_center_value_checkpoint_format_is_unchanged(self):
+        kwargs = dict(vocab_size=16, embedding_dim=32, hidden_dim=32, gravity_dim=8, num_centers=4, local_window=4)
+        source = NestedGravitationalLM(**kwargs)
+        state = source.state_dict()
+        state["center_values"] = torch.ones(4, 32)
+        model = NestedGravitationalLM(**kwargs)
+
+        model.load_state_dict(state)
+        model.train()
+        model(torch.randint(0, 16, (3, 6)))
+
+        self.assertEqual(set(model.state_dict()), set(state))
+        self.assertEqual(tuple(model.center_values.shape), (4, 32))
+        self.assertFalse(torch.equal(model.center_values, torch.ones(4, 32)))
+
 
 if __name__ == "__main__":
     unittest.main()

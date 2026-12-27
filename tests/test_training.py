@@ -151,6 +151,28 @@ class TrainingTests(unittest.TestCase):
         self.assertIsNone(args.epochs)
         self.assertIsNone(args.batch_size)
 
+    def test_training_step_with_bridges_has_finite_gradients_and_updates_weights(self):
+        set_seed(42)
+        model = NestedGravitationalLM(
+            vocab_size=16,
+            embedding_dim=32,
+            hidden_dim=32,
+            gravity_dim=8,
+            num_centers=4,
+            local_window=4,
+            use_nested_bridges=True,
+        )
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        batch = generate_copy_batch(batch_size=4, memory_length=4, gap_length=8, vocab_size=16, seed=42)
+        before = model.center_value_proj.weight.detach().clone()
+
+        loss = sequence_metrics(model(batch["inputs"]), batch["targets"], batch["target_mask"])["loss"]
+        loss.backward()
+        optimizer.step()
+
+        self.assertTrue(all(torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None))
+        self.assertFalse(torch.equal(model.center_value_proj.weight, before))
+
     def test_cinderella_profile_stays_within_training_budget(self):
         profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
 
