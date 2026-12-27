@@ -27,13 +27,19 @@ class CharacterTextDataset:
     """Character windows over one corpus, split 80/10/10 into train, val and test.
 
     anchor_fraction is the share of each training batch that starts at a
-    paragraph start, the way a chat prompt has no preceding text.
+    paragraph start, the way a chat prompt has no preceding text. It must lie
+    in [0, 1]; without any paragraph start all windows stay uniformly drawn.
     """
 
     text: str
     sequence_length: int = 128
     seed: int = 42
     anchor_fraction: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Reject an anchor share that is no fraction of a batch, NaN included."""
+        if not 0.0 <= self.anchor_fraction <= 1.0:
+            raise ValueError(f"anchor_fraction must be between 0 and 1, got {self.anchor_fraction}")
 
     @classmethod
     def from_path(
@@ -78,9 +84,10 @@ class CharacterTextDataset:
             )
         starts = generator.integers(0, max_start + 1, size=batch_size)
         anchored = round(self.anchor_fraction * batch_size) if split == "train" else 0
-        if anchored:
+        candidates = self.paragraph_starts(max_start + 1) if anchored else np.empty(0, dtype=np.int64)
+        if candidates.size > 0:
             # Drawn after `starts`, so the remaining rows match an unanchored batch.
-            starts[:anchored] = generator.choice(self.paragraph_starts(max_start + 1), size=anchored)
+            starts[:anchored] = generator.choice(candidates, size=anchored)
         sequences = [data[start : start + self.sequence_length + 1] for start in starts]
         stacked = torch.stack(sequences, dim=0)
         targets = stacked[:, 1:].clone()

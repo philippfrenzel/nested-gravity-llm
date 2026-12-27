@@ -216,6 +216,25 @@ class TrainingTests(unittest.TestCase):
 
         self.assertTrue(torch.equal(inputs, torch.stack([data[start : start + 16] for start in starts])))
 
+    def test_anchor_fraction_outside_zero_to_one_is_rejected(self):
+        for fraction in (-0.25, 1.5, float("nan"), float("inf")):
+            with self.subTest(fraction=fraction), self.assertRaisesRegex(ValueError, "anchor_fraction"):
+                CharacterTextDataset("Absatz " * 40, sequence_length=16, anchor_fraction=fraction)
+        for fraction in (0.0, 1.0):
+            with self.subTest(fraction=fraction):
+                dataset = CharacterTextDataset("Absatz " * 40, sequence_length=16, anchor_fraction=fraction)
+                self.assertEqual(tuple(dataset.sample_batch("train", 8)["inputs"].shape), (8, 16))
+
+    def test_anchoring_without_paragraph_starts_keeps_the_uniform_windows(self):
+        text = "\n  Absatz ist eingerueckt und endet.\n" * 20
+        plain = CharacterTextDataset(text, sequence_length=16, seed=42)
+        anchored = CharacterTextDataset(text, sequence_length=16, seed=42, anchor_fraction=0.5)
+
+        self.assertEqual(anchored.paragraph_starts(len(text)).size, 0)
+        self.assertTrue(
+            torch.equal(anchored.sample_batch("train", 8)["inputs"], plain.sample_batch("train", 8)["inputs"])
+        )
+
     def test_only_the_cinderella_profile_enables_anchoring(self):
         profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
 
