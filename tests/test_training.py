@@ -281,7 +281,7 @@ class TrainingTests(unittest.TestCase):
                 argv = ["train.py", "--config", str(root / "tiny.yaml"), "--checkpoint-path", str(checkpoint)]
                 with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
                     main()
-                state = torch.load(checkpoint, map_location="cpu")["model_state"]
+                state = torch.load(checkpoint, map_location="cpu", weights_only=True)["model_state"]
             return torch.cat([value.flatten() for value in state.values()])
 
         baseline = trained_weights()
