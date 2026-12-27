@@ -2,16 +2,29 @@
 
 import contextlib
 import io
+import pickle
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import torch
+
 import train
 from chat_app import TextGenerator
 
 CORPUS = Path(__file__).resolve().parents[1] / "data" / "cinderella_expanded.txt"
+
+
+class CodeOnLoad:
+    """Pickles to a call that creates `marker`, standing in for a tampered checkpoint."""
+
+    def __init__(self, marker):
+        self.marker = marker
+
+    def __reduce__(self):
+        return Path.touch, (self.marker,)
 
 
 class ChatApplicationTests(unittest.TestCase):
@@ -60,6 +73,18 @@ class ChatApplicationTests(unittest.TestCase):
         ]
 
         self.assertEqual(completions[0], completions[1])
+
+    def test_loading_a_tampered_checkpoint_does_not_run_its_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "executed"
+            tampered = Path(directory) / "tampered.pt"
+            payload = torch.load(self.checkpoint, map_location="cpu", weights_only=True)
+            torch.save({**payload, "extra": CodeOnLoad(marker)}, tampered)
+
+            with contextlib.suppress(pickle.UnpicklingError):
+                TextGenerator(tampered, temperature=0.2, max_new_tokens=1)
+
+            self.assertFalse(marker.exists(), "loading the checkpoint executed code from the file")
 
     def test_rejects_characters_outside_training_vocabulary(self):
         generator = TextGenerator(self.checkpoint, temperature=0.8, max_new_tokens=1)
