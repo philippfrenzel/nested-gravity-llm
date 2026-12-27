@@ -10,7 +10,7 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
   - Alle Tests bestehen in einem frischen Checkout ohne vorhandene Checkpoints.
   - Prüfung: `python3 -m unittest discover -s tests -v`
   - Abhängigkeiten: keine
-- [ ] **Task 2: Ausgangslauf R0**
+- [x] **Task 2: Ausgangslauf R0**
   - R0 läuft mit dem Codestand aus Task 1, Seed 42 und ohne vorgeladene Gewichte.
   - Alle Trainings- und Validierungsverluste sind endlich.
   - `tasks/runs.md` enthält alle Angaben aus Schritt 5 des Laufablaufs.
@@ -19,8 +19,8 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
 
 ## Checkpoint A
 
-- [ ] Alle Tests bestehen.
-- [ ] R0 ist dokumentiert und die gemessene Laufzeit passt zur Schätzung. Bei mehr als 45 Minuten zuerst die Ursache klären.
+- [x] Alle Tests bestehen.
+- [x] R0 ist dokumentiert und die gemessene Laufzeit passt zur Schätzung. Bei mehr als 45 Minuten zuerst die Ursache klären.
 
 ## Phase 2: Verbesserung bis zum lesbaren Satz
 
