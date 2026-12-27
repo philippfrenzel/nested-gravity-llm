@@ -30,7 +30,7 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
   - Kausalitäts- und Formtests bestehen. Gradienten sind endlich und ein Trainingsschritt verändert die Gewichte.
   - Prüfung: `python3 -m unittest tests.test_causality tests.test_shapes tests.test_training -v`
   - Abhängigkeiten: Task 1
-- [ ] **Task 4: Lernrate an das Budget anpassen, Lauf R1**
+- [x] **Task 4: Lernrate an das Budget anpassen, Lauf R1**
   - Nur die Lernrate im Cinderella-Profil ändert sich, die Standardwerte in `config.py` bleiben.
   - R1 ist vollständig in `tasks/runs.md` dokumentiert und mit R0 verglichen.
   - Das Urteil nennt jedes Teilkriterium: Satzende, Substantiv, Grammatik, Bezug zum Märchen, keine Schleife.
@@ -39,8 +39,8 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
 
 ## Checkpoint B
 
-- [ ] Alle Tests bestehen.
-- [ ] R1 bestanden: Tasks 5 und 6 als „entfällt“ abhaken und mit Task 7 fortfahren. Sonst weiter mit Task 5.
+- [x] Alle Tests bestehen.
+- [x] R1 bestanden: Tasks 5 und 6 als „entfällt“ abhaken und mit Task 7 fortfahren. Sonst weiter mit Task 5. (R1 nicht bestanden, weiter mit Task 5.)
 
 ## Phase 2b: Nur falls R1 nicht besteht
 

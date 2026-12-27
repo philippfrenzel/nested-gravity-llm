@@ -45,3 +45,40 @@ Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Stiefmutter“, 
 | 20 | 1.1797 | 1.7744 |
 
 </details>
+
+## R1 — Lernrate 3e-3
+
+- Commit: `9218659`
+- Änderung: Lernrate 3e-4 → 3e-3, dazu Zentren je Sequenz (Task 3).
+- Epochen: 13 von höchstens 20; Schritte: 780
+- Beste Epoche: 3 (Trainingsverlust 1.2001, Validierungsverlust 1.6342)
+- Alle Verluste endlich: ja
+- Laufzeit: 570 s
+
+Ausgabe nach `Es war einmal` (Top-k 1, Temperatur 0,2, 128 Zeichen), unverändert:
+
+```text
+ten und gangesternte sie selbst in die Stiefschwestern sensscht zur Cinderella an der Schuh ihre Stiefschwestern und war der Sch
+```
+
+Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Stiefschwestern“, „Schuh“). Grammatik: nein, die Ausgabe beginnt mitten im Wort. Bezug zum Märchen: ja („Cinderella“, „Stiefschwestern“). Keine Schleife: ja. Gegenüber R0: niedrigerer Validierungsverlust (1,6342 statt 1,7682), schon in Epoche 3 statt 15; danach Überanpassung. Keine Wiederholungsschleife mehr, aber weiterhin kein Satz.
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 2.4586 | 1.8572 |
+| 2 | 1.5434 | 1.6363 |
+| 3 | 1.2001 | 1.6342 |
+| 4 | 0.9703 | 1.6816 |
+| 5 | 0.8002 | 1.7706 |
+| 6 | 0.6705 | 1.8811 |
+| 7 | 0.5777 | 1.9971 |
+| 8 | 0.5057 | 2.0227 |
+| 9 | 0.4531 | 2.1156 |
+| 10 | 0.3979 | 2.2264 |
+| 11 | 0.3592 | 2.3262 |
+| 12 | 0.3327 | 2.3834 |
+| 13 | 0.3029 | 2.4233 |
+
+</details>
