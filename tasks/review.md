@@ -1,37 +1,33 @@
 Verdict: Approve
-Commit: 22073f9f7406882323d5225bdc6b97b52d4ec6ca
+Commit: 5029d1e4e8c67569c658d8ff7b6fd5997851b40c
 
-# Five-Axis Code Review (Round 2) — Issue #3 (Cinderella sentence)
+# Five-Axis Code Review (Round 3) — Issue #3 (Cinderella sentence)
 
-Reviewed ref: `22073f9f7406882323d5225bdc6b97b52d4ec6ca` (clean working tree verified before running checks).
-Incremental scope: commits added since Round 1 (`a5984345ffa04dd4e99984dcb7d53ae649fe96eb..HEAD`, specifically code/test commits `6437164` and `417cb1f`).
+Reviewed ref: `5029d1e4e8c67569c658d8ff7b6fd5997851b40c` (clean working tree verified before running checks).
+Incremental scope: commits added since Round 2 (`22073f9f7406882323d5225bdc6b97b52d4ec6ca..HEAD`, specifically `9194923`, `f4fcfe9`, `cc41917`, `8fd72c2`).
 Base `REVIEW.md`: none on `main`.
 Triage route/focus (`tasks/triage.md`): `Route: feature`, `Risk: none`, `Review focus: correctness, performance`, `Build skills: incremental-implementation, test-driven-development, source-driven-development, doubt-driven-development`.
-Verification run: `PYTHONPATH=/tmp/ng-lib OMP_NUM_THREADS=1 python3 -m unittest discover -s tests -v` — 27/27 tests pass in 3.71s; zero tests deleted, skipped, or loosened.
+Verification run: `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/tmp/ng-lib OMP_NUM_THREADS=1 python3 -m unittest discover -s tests -v` — 28/28 tests pass in 3.83s; zero tests deleted, skipped, or loosened (one security regression test added).
 
-## Resolution of Round 1 Findings
+## Resolution of Previous Findings & Ship Blocker
 
-1. **Required #1 (Unvalidated `anchor_fraction` and unhandled empty `paragraph_starts`) — Resolved** (`6437164`)
-   - `data/text_data.py:39-42`: `CharacterTextDataset.__post_init__` rejects any value outside `[0.0, 1.0]` (including negative values, values `> 1.0`, `NaN`, and `±inf`) with a descriptive `ValueError`.
-   - `data/text_data.py:86-90`: `sample_batch` checks `candidates.size > 0` before calling `generator.choice`, keeping the uniformly sampled `starts` intact when a corpus has no matching paragraph starts and avoiding any scan when `anchored == 0`.
-   - `tests/test_training.py:223-240`: Covers out-of-range/non-finite values, boundary values `0.0` and `1.0`, and an indented corpus with zero paragraph starts.
+- **Round 2 (`tasks/review.md`):** Had zero Critical and zero Required findings (`Verdict: Approve`).
+- **Ship blocker (`chat_app.py` unsafe deserialization, fixed after `ship_gate` -> `[F] Fix blockers first`):**
+  - `chat_app.py:94` (`f4fcfe9`): Switched `torch.load(checkpoint_path, map_location="cpu", weights_only=True)`, matching `evaluate.py:24` and `visualize.py:43`. Verified compatible with `train.py:293` (checkpoints contain only tensors and plain Python primitives from `ExperimentConfig.to_dict()` and `history`).
+  - `tests/test_chat_app.py:20-28, 77-87` (`f4fcfe9`): Added `test_loading_a_tampered_checkpoint_does_not_run_its_code` using a `CodeOnLoad` pickle gadget that attempts `Path.touch(marker)`.
+    - **Independent mutation verification (isolated `git archive HEAD` copy):** Reverting `chat_app.py:94` to `weights_only=False` → **killed** (`AssertionError: True is not false : loading the checkpoint executed code from the file`).
+  - `tests/test_training.py:284` (`cc41917`): Added `weights_only=True` to the remaining test `torch.load` call; all 5 `torch.load` calls across the repository (`chat_app.py:94`, `evaluate.py:24`, `visualize.py:43`, `tests/test_chat_app.py:81`, `tests/test_training.py:284`) now explicitly pass `weights_only=True`.
+  - `requirements.txt:1` (`8fd72c2`): Raised minimum constraint to `torch>=2.6.0` to close CVE-2025-32434 (GHSA-53q9-r3pm-6pq6), compatible with `.devcontainer/devcontainer.json:5` and the tested PyTorch `2.16.0+cpu` environment.
 
-2. **Required #2 (Untested call-site wiring for both new feature flags) — Resolved** (`417cb1f`)
-   - `tests/test_shapes.py:87-102`: `test_forward_applies_the_local_force_normalization` compares `forward()` outputs and `mean_local_force_norm` on identical weights (`normalize_local_force=False` vs `True`).
-   - `tests/test_training.py:254-292`: `test_training_run_applies_the_profile_flags` runs `train.main()` end-to-end with a tiny temporary config and verifies deterministic baseline weights and distinct trained weights when `text_anchor_fraction: 1.0` or `normalize_local_force: true` is enabled.
-   - **Independent mutation verification (isolated `git archive HEAD` copy):**
-     - Dropping `anchor_fraction` validation (`data/text_data.py:41`) → **killed**.
-     - Reverting `if candidates.size > 0:` to `if anchored:` (`data/text_data.py:88`) → **killed**.
-     - Bypassing `_combine_local_force` in `NestedGravitationalLM.forward` (`models/nested_gravity.py:226`) → **killed**.
-     - Dropping `config.text_anchor_fraction` from `CharacterTextDataset.from_path` (`train.py:253`) → **killed**.
+## Five-Axis Summary (Commits `9194923`, `f4fcfe9`, `cc41917`, `8fd72c2`)
 
-## Five-Axis Summary (Commits `6437164`, `417cb1f`)
-
-1. **Correctness (Review focus):** Boundary validation and empty-candidate fallback in `data/text_data.py:39-42, 86-90` handle negative, `> 1`, `NaN`, `inf`, boundary `0.0`/`1.0`, and empty-paragraph-start inputs cleanly without altering RNG consumption for unanchored or fallback batches. All four new tests verify behavior end-to-end and kill the targeted mutations.
-2. **Readability:** Clear docstrings, concise guard logic, self-contained tests with temporary directories and deterministic seeding.
-3. **Architecture:** Validation lives in `CharacterTextDataset.__post_init__` (owning boundary), no unnecessary helpers or abstractions introduced.
-4. **Security:** External YAML config input `text_anchor_fraction` is now validated at the dataset boundary; test YAML paths use `!r` quoting (`tests/test_training.py:275-276`); no new dependencies or secrets.
-5. **Performance (Review focus):** When `anchored == 0`, `sample_batch` skips `paragraph_starts` completely (`data/text_data.py:87`). No new loops, queries, or heavy allocations introduced; full 27-test suite completes in 3.71s.
+1. **Correctness (Review focus):**
+   - `chat_app.py:94` and `tests/test_training.py:284` load valid checkpoints cleanly under `weights_only=True` while blocking arbitrary pickle execution.
+   - `README.md` (`9194923`) accurately matches repository facts: corpus length (`13.351` UTF-8 characters in `data/cinderella_expanded.txt`), `configs/cinderella.yaml` budget/defaults/settings, R0–R3 metrics and verbatim R3 output from `tasks/runs.md`, default chat checkpoint path (`outputs/checkpoints/nested_gravity_text_char_best.pt`), and CLI flag availability in `train.py:20-35`. `SPEC.md:5,75` accurately reflects the approved status and unmet Criterion 2/3.
+2. **Readability:** Clear, minimal diffs; `CodeOnLoad` in `tests/test_chat_app.py:20-28` has a concise docstring explaining its role; documentation updates in `README.md` are well-structured and transparent about limitations.
+3. **Architecture:** Consistent `weights_only=True` usage across all checkpoint loaders; no unnecessary abstractions or cross-layer leakage.
+4. **Security:** Closes the High-severity CWE-502 deserialization vulnerability in `chat_app.py:94`, hardens `tests/test_training.py:284`, and pins `torch>=2.6.0` in `requirements.txt:1` against CVE-2025-32434. No secrets added.
+5. **Performance (Review focus):** No performance regressions introduced; `weights_only=True` adds no overhead, and full 28-test suite runs in 3.83s.
 
 ## Findings
 
@@ -45,7 +41,7 @@ None.
 
 ### Optional
 
-None (no new Optional findings in commits since `a5984345ffa04dd4e99984dcb7d53ae649fe96eb`; Round 1 Optional items were intentionally left untouched in Fix Round 1 and are not repeated here).
+1. **`tests/test_chat_app.py:84-85`:** `with contextlib.suppress(pickle.UnpicklingError):` checks that the tampered checkpoint does not execute code, but would also pass if a future loader silently accepted the tampered file without raising. Consider switching to `with self.assertRaises(pickle.UnpicklingError):` (while keeping `self.assertFalse(marker.exists(), ...)`) to assert that tampered checkpoints are explicitly rejected as well as non-executing.
 
 ### Nits
 
@@ -53,8 +49,9 @@ None.
 
 ## Acknowledged (accepted at `verify_gate`)
 
-The human selected `[C] Continue - accept the open points, go to review` at `verify_gate`; the following blocked items from `tasks/verify.md` and `tasks/fix-rounds.md` are recorded as acknowledged rather than Required:
+The human selected `[C] Continue - accept the open points, go to review` at `verify_gate`; the following open points from `tasks/verify.md` and `tasks/fix-rounds.md` are recorded as acknowledged rather than Required:
 
-- **Spec Criterion 2 (readable Cinderella sentence):** None of the four planned runs (R0–R3) produced a sentence terminator or a readable sentence under the `val_loss`-selected checkpoint within 20 epochs; re-running training after Fix Round 1 reproduced bit-identical `cinderella_r3.pt` weights and output, and execution stopped at Checkpoint C per `tasks/plan.md`.
-- **Spec Criterion 3 & Task 7 (`README.md`):** No passing run exists to document in `README.md`, and its pre-existing "Lokaler Chat" section still mentions an included checkpoint not present in the repository.
+- **Spec Criterion 2 (readable Cinderella sentence):** None of the four planned runs (R0–R3) produced a sentence terminator or a readable sentence under the `val_loss`-selected checkpoint within 20 epochs; re-verification on `06c144b` confirmed bit-identical weights and output, and Checkpoint C requires a human decision before further runs or corpus/selection changes.
+- **Spec Criterion 3 & Task 7 (`README.md`):** `README.md` honestly documents the runs and failure, but evidence of a readable sentence requires a passing run.
 - **Human sentence confirmation:** Pending a passing run.
+- **Non-blocker ship recommendations (`tasks/fix-rounds.md`):** The non-blocker recommendations from the previous ship decision were intentionally deferred (out of scope for the ship-blocker fix round and already outside the incremental diff since Round 2).
