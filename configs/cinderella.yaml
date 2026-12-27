@@ -44,3 +44,4 @@ bridge_strength: 1.0
 use_repulsion: false
 output_root: outputs
 text_path: data/cinderella_expanded.txt
+text_anchor_fraction: 0.25

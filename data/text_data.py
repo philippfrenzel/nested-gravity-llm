@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict
@@ -23,18 +24,27 @@ DEFAULT_TEXT = "\n".join(
 
 @dataclass
 class CharacterTextDataset:
+    """Character windows over one corpus, split 80/10/10 into train, val and test.
+
+    anchor_fraction is the share of each training batch that starts at a
+    paragraph start, the way a chat prompt has no preceding text.
+    """
+
     text: str
     sequence_length: int = 128
     seed: int = 42
+    anchor_fraction: float = 0.0
 
     @classmethod
-    def from_path(cls, path: str | None, sequence_length: int = 128, seed: int = 42) -> "CharacterTextDataset":
+    def from_path(
+        cls, path: str | None, sequence_length: int = 128, seed: int = 42, anchor_fraction: float = 0.0
+    ) -> "CharacterTextDataset":
         source = Path(path) if path else Path("data/text.txt")
         if source.exists():
             text = source.read_text(encoding="utf-8")
         else:
             text = DEFAULT_TEXT
-        return cls(text=text, sequence_length=sequence_length, seed=seed)
+        return cls(text=text, sequence_length=sequence_length, seed=seed, anchor_fraction=anchor_fraction)
 
     @property
     def tokenizer(self) -> CharacterTokenizer:
@@ -51,6 +61,12 @@ class CharacterTextDataset:
             "test": torch.tensor(encoded[val_end:], dtype=torch.long),
         }
 
+    def paragraph_starts(self, length: int) -> np.ndarray:
+        """Positions below `length` that open the text or follow a blank line."""
+        # One encoded token per character, so text offsets are token positions.
+        starts = [match.end() for match in re.finditer(r"(?:\A|\n\s*\n)(?=\S)", self.text)]
+        return np.array([start for start in starts if start < length], dtype=np.int64)
+
     def sample_batch(self, split: str, batch_size: int, step: int = 0) -> Dict[str, torch.Tensor]:
         data = self.split()[split]
         generator = np.random.default_rng(self.seed + {"train": 0, "val": 1, "test": 2}[split] + step * 9973)
@@ -61,6 +77,10 @@ class CharacterTextDataset:
                 f"need at least {self.sequence_length + 1} tokens, got {len(data)}"
             )
         starts = generator.integers(0, max_start + 1, size=batch_size)
+        anchored = round(self.anchor_fraction * batch_size) if split == "train" else 0
+        if anchored:
+            # Drawn after `starts`, so the remaining rows match an unanchored batch.
+            starts[:anchored] = generator.choice(self.paragraph_starts(max_start + 1), size=anchored)
         sequences = [data[start : start + self.sequence_length + 1] for start in starts]
         stacked = torch.stack(sequences, dim=0)
         targets = stacked[:, 1:].clone()

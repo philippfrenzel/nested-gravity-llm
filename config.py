@@ -49,6 +49,7 @@ class ExperimentConfig:
     max_depth: int = 4
     noise_tokens: int = 0
     text_sequence_length: int = 128
+    text_anchor_fraction: float = 0.0
     center_loss_weight: float = 1e-3
     entropy_loss_weight: float = 0.0
     repulsion_loss_weight: float = 0.0

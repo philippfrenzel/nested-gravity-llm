@@ -1,8 +1,10 @@
+import re
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import torch
 
 from config import build_config, set_seed
@@ -181,6 +183,44 @@ class TrainingTests(unittest.TestCase):
         self.assertLessEqual(config.epochs, 20)
         self.assertEqual(config.steps_per_epoch, 60)
         self.assertEqual(config.batch_size, 16)
+
+    def test_anchored_windows_start_at_training_paragraphs(self):
+        text = "".join(f"Absatz {index:02d} beginnt hier und endet.\n\n" for index in range(40))
+        train_text = text[: int(len(text) * 0.8)]
+        paragraph_starts = {m.start() for m in re.finditer("Absatz", train_text) if m.start() <= len(train_text) - 17}
+        plain = CharacterTextDataset(text, sequence_length=16, seed=42)
+        anchored = CharacterTextDataset(text, sequence_length=16, seed=42, anchor_fraction=0.25)
+        tokenizer = plain.tokenizer
+
+        seen = set()
+        for step in range(200):
+            batch = anchored.sample_batch("train", 16, step=step)
+            self.assertTrue(torch.equal(batch["inputs"][4:], plain.sample_batch("train", 16, step=step)["inputs"][4:]))
+            self.assertTrue(torch.equal(batch["inputs"][:, 1:], batch["targets"][:, :-1]))
+            for row in batch["inputs"][:4].tolist():
+                window = tokenizer.decode(row)
+                self.assertTrue(window.startswith("Absatz"), window)
+                seen.add(train_text.index(window))
+        self.assertEqual(seen, paragraph_starts)
+        for split in ("val", "test"):
+            self.assertTrue(
+                torch.equal(anchored.sample_batch(split, 16)["inputs"], plain.sample_batch(split, 16)["inputs"])
+            )
+
+    def test_zero_anchor_fraction_keeps_the_previous_batches(self):
+        dataset = CharacterTextDataset.from_path(None, sequence_length=16, seed=42)
+        data = dataset.split()["train"]
+        starts = np.random.default_rng(42 + 3 * 9973).integers(0, len(data) - 17 + 1, size=8)
+
+        inputs = dataset.sample_batch("train", 8, step=3)["inputs"]
+
+        self.assertTrue(torch.equal(inputs, torch.stack([data[start : start + 16] for start in starts])))
+
+    def test_only_the_cinderella_profile_enables_anchoring(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+
+        self.assertEqual(build_config(SimpleNamespace()).text_anchor_fraction, 0.0)
+        self.assertEqual(build_config(SimpleNamespace(config=str(profile))).text_anchor_fraction, 0.25)
 
 
 if __name__ == "__main__":
