@@ -1,8 +1,12 @@
+import contextlib
+import io
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import torch
@@ -11,7 +15,7 @@ from config import build_config, set_seed
 from data.text_data import CharacterTextDataset
 from data.synthetic import generate_associative_recall_batch, generate_brackets_batch, generate_copy_batch
 from models import NestedGravitationalLM
-from train import extra_task_metrics, get_batch, parse_args, sequence_metrics, train_or_eval_epoch
+from train import extra_task_metrics, get_batch, main, parse_args, sequence_metrics, train_or_eval_epoch
 
 
 class TrainingTests(unittest.TestCase):
@@ -246,6 +250,46 @@ class TrainingTests(unittest.TestCase):
 
         self.assertFalse(build_config(SimpleNamespace()).normalize_local_force)
         self.assertTrue(build_config(SimpleNamespace(config=str(profile))).normalize_local_force)
+
+    def test_training_run_applies_the_profile_flags(self):
+        """Each flag must reach the run: same seed and data, but other trained weights."""
+
+        def trained_weights(*flags):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "corpus.txt").write_text(
+                    "".join(f"Absatz {index:02d} beginnt hier und endet.\n\n" for index in range(40)), encoding="utf-8"
+                )
+                settings = [
+                    "task: text",
+                    "embedding_dim: 16",
+                    "hidden_dim: 16",
+                    "gravity_dim: 4",
+                    "num_centers: 2",
+                    "local_window: 4",
+                    "epochs: 1",
+                    "batch_size: 4",
+                    "steps_per_epoch: 2",
+                    "val_steps: 1",
+                    "text_sequence_length: 16",
+                    f"text_path: {str(root / 'corpus.txt')!r}",
+                    f"output_root: {directory!r}",
+                    *flags,
+                ]
+                (root / "tiny.yaml").write_text("\n".join(settings), encoding="utf-8")
+                checkpoint = root / "tiny.pt"
+                argv = ["train.py", "--config", str(root / "tiny.yaml"), "--checkpoint-path", str(checkpoint)]
+                with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                    main()
+                state = torch.load(checkpoint, map_location="cpu")["model_state"]
+            return torch.cat([value.flatten() for value in state.values()])
+
+        baseline = trained_weights()
+
+        self.assertTrue(torch.equal(trained_weights(), baseline))
+        for flag in ("text_anchor_fraction: 1.0", "normalize_local_force: true"):
+            with self.subTest(flag=flag):
+                self.assertFalse(torch.equal(trained_weights(flag), baseline))
 
 
 if __name__ == "__main__":

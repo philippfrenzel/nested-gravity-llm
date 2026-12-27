@@ -85,6 +85,23 @@ class ShapeTests(unittest.TestCase):
         self.assertTrue(torch.allclose(force(1), torch.tensor([[1.0, -1.5]])))
         self.assertTrue(torch.allclose(force(16), force(1)))
 
+    def test_forward_applies_the_local_force_normalization(self):
+        torch.manual_seed(0)
+        tokens = torch.randint(0, 16, (2, 12))
+        plain = NestedGravitationalLM(vocab_size=16, embedding_dim=32, hidden_dim=32, local_window=4).eval()
+        normalized = NestedGravitationalLM(
+            vocab_size=16, embedding_dim=32, hidden_dim=32, local_window=4, normalize_local_force=True
+        ).eval()
+        normalized.load_state_dict(plain.state_dict())
+
+        with torch.no_grad():
+            plain_logits, plain_metrics = plain(tokens, return_metrics=True)
+            normalized_logits, normalized_metrics = normalized(tokens, return_metrics=True)
+
+        self.assertFalse(torch.allclose(plain_logits, normalized_logits))
+        # Untrained positions lie close together, so the kernel weights sum to more than one.
+        self.assertLess(normalized_metrics["mean_local_force_norm"], plain_metrics["mean_local_force_norm"])
+
     def test_local_force_normalization_is_off_by_default(self):
         model = NestedGravitationalLM(vocab_size=16, hidden_dim=2)
         ones = torch.ones(1, 3)
