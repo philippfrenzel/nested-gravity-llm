@@ -50,7 +50,7 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
   - R2 ist dokumentiert und beurteilt wie R1.
   - Prüfung: `python3 -m unittest tests.test_training -v`, danach voller Lauf
   - Abhängigkeiten: Task 4
-- [ ] **Task 6 (nur falls R2 nicht besteht): Lokale Kraft normieren, Lauf R3**
+- [x] **Task 6 (nur falls R2 nicht besteht): Lokale Kraft normieren, Lauf R3**
   - Gleiche Nachbarn ergeben unabhängig von ihrer Anzahl dieselbe Kraft. Ein Test mit festen Eingaben belegt das.
   - Die Normierung ist abschaltbar und standardmäßig aus, damit vorhandene Checkpoints gleich rechnen. Kausalität bleibt erhalten.
   - R3 ist dokumentiert und beurteilt wie R1.

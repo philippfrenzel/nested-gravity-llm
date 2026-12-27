@@ -118,3 +118,56 @@ Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Schuh“, „Pri
 | 12 | 0.3150 | 2.4708 |
 
 </details>
+
+## R3 — Normierte lokale Kraft
+
+- Commit: `85af38a`
+- Änderung: zusätzlich zu R2 wird die lokale Kraft durch die Summe der Kernelgewichte geteilt (`normalize_local_force: true`).
+- Epochen: 12 von höchstens 20; Schritte: 720
+- Beste Epoche: 2 (Trainingsverlust 1.4962, Validierungsverlust 1.6395)
+- Alle Verluste endlich: ja
+- Laufzeit: 540 s
+
+Ausgabe nach `Es war einmal` (Top-k 1, Temperatur 0,2, 128 Zeichen), unverändert:
+
+```text
+ ein das seiten und den Schuh an der Prinz fand der Prinz das allen das als der Prinz und den Schuh an der Prinz fand der Prinz 
+```
+
+Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Schuh“, „Prinz“). Grammatik: nein. Bezug zum Märchen: ja („Prinz“, „Schuh“). Keine Schleife: nein („der Prinz“, „den Schuh an der Prinz fand der Prinz“ wiederholt sich).
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 2.4661 | 1.8264 |
+| 2 | 1.4962 | 1.6395 |
+| 3 | 1.1304 | 1.6873 |
+| 4 | 0.9098 | 1.7822 |
+| 5 | 0.7463 | 1.8397 |
+| 6 | 0.6353 | 1.9238 |
+| 7 | 0.5499 | 2.0273 |
+| 8 | 0.4793 | 2.1697 |
+| 9 | 0.4280 | 2.1612 |
+| 10 | 0.3769 | 2.2963 |
+| 11 | 0.3365 | 2.3886 |
+| 12 | 0.3256 | 2.3678 |
+
+</details>
+
+## Ergebnis nach Checkpoint C
+
+Keiner der vier Läufe liefert einen lesbaren Satz. Erfolgskriterium 2 der Spezifikation ist nicht erfüllt, Task 7 bleibt offen und ein fünfter Lauf wurde nicht gestartet.
+
+| Lauf | Änderung (kumulativ) | Beste Epoche | Validierungsverlust | Satzende | Urteil |
+|---|---|---|---|---|---|
+| R0 | Ausgangszustand | 15 | 1,7682 | nein | nicht bestanden |
+| R1 | Zentren je Sequenz, Lernrate 3e-3 | 3 | 1,6342 | nein | nicht bestanden |
+| R2 | Fenster an Absatzanfängen | 2 | 1,6487 | nein | nicht bestanden |
+| R3 | Lokale Kraft normiert | 2 | 1,6395 | nein | nicht bestanden |
+
+**Beobachtung.** Mit Lernrate 3e-3 liegt der beste Validierungsverlust in Epoche 2 oder 3. Danach sinkt der Trainingsverlust weiter, während der Validierungsverlust steigt. Eine Epoche zieht 60 × 16 × 128 = 122.880 Zeichen aus einem Trainingsanteil von rund 10.700 Zeichen. Gespeichert wird also ein Stand, der den Text erst wenige Dutzend Male gesehen hat. R2 und R3 unterscheiden sich im Verlust kaum von R1, ein Nutzen dieser beiden Änderungen ist nicht belegt.
+
+**Vorschlag (braucht Zustimmung, nicht getestet).** Die Auswahl des Checkpoints ändern: den letzten Stand oder den mit dem niedrigsten Trainingsverlust bewerten statt den mit dem niedrigsten Validierungsverlust. Nach Q2 A darf der Satz aus dem Trainingsmaterial stammen, dann ist Überanpassung kein Hindernis. Das ändert Erfolgskriterium 1 und die Abbruchregel (`early_stopping_patience`). Spätere Stände wurden weder gespeichert noch angesehen, ob sie einen Satz liefern, ist offen.
+
+**Alternative.** Das Korpus deutlich vergrößern (laut Spezifikation vorab abzustimmen).
