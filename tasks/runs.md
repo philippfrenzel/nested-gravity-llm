@@ -82,3 +82,39 @@ Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Stiefschwestern�
 | 13 | 0.3029 | 2.4233 |
 
 </details>
+
+## R2 — Fenster an Absatzanfängen
+
+- Commit: `2b77439`
+- Änderung: zusätzlich zu R1 beginnt ein Viertel der Trainingsfenster an einem Absatzanfang (`text_anchor_fraction: 0.25`).
+- Epochen: 12 von höchstens 20; Schritte: 720
+- Beste Epoche: 2 (Trainingsverlust 1.4834, Validierungsverlust 1.6487)
+- Alle Verluste endlich: ja
+- Laufzeit: 646 s
+
+Ausgabe nach `Es war einmal` (Top-k 1, Temperatur 0,2, 128 Zeichen), unverändert:
+
+```text
+ eine Schuhe und der Schuh und einen der Prinz an der Schuh und der Schuh an der Prinz fand der Schuh und erster sie einen sie d
+```
+
+Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Schuh“, „Prinz“). Grammatik: nein. Bezug zum Märchen: ja („Prinz“, „Schuh“). Keine Schleife: nein („der Schuh und“ wiederholt sich).
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 2.3860 | 1.8233 |
+| 2 | 1.4834 | 1.6487 |
+| 3 | 1.1375 | 1.7348 |
+| 4 | 0.9162 | 1.7967 |
+| 5 | 0.7602 | 1.8996 |
+| 6 | 0.6381 | 2.0063 |
+| 7 | 0.5591 | 2.0228 |
+| 8 | 0.4817 | 2.1277 |
+| 9 | 0.4265 | 2.2406 |
+| 10 | 0.3720 | 2.3540 |
+| 11 | 0.3348 | 2.4223 |
+| 12 | 0.3150 | 2.4708 |
+
+</details>

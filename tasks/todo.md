@@ -44,7 +44,7 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
 
 ## Phase 2b: Nur falls R1 nicht besteht
 
-- [ ] **Task 5 (nur falls R1 nicht besteht): Trainingsfenster an Absatzanfängen, Lauf R2**
+- [x] **Task 5 (nur falls R1 nicht besteht): Trainingsfenster an Absatzanfängen, Lauf R2**
   - Der neue Parameter `text_anchor_fraction` steht standardmäßig auf 0 und lässt die bisherigen Batches bitgleich. Im Cinderella-Profil steht er auf 0,25.
   - Verankerte Fenster stammen gleichverteilt aus allen Absatzanfängen des Trainingsanteils. Ziele bleiben um ein Zeichen verschoben, Validierung und Test unverändert.
   - R2 ist dokumentiert und beurteilt wie R1.
