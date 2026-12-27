@@ -2,7 +2,7 @@ Source issue: #3 Improve logic and math and weights until a human readable sente
 
 # Spezifikation für einen lesbaren Cinderella-Satz — V1
 
-Status: Entwurf zur Freigabe
+Status: Freigegeben und umgesetzt, Ziel nicht erreicht. Kriterium 2 (lesbarer Satz) ist nach vier Läufen nicht erfüllt, der Nachweis in Kriterium 3 fehlt daher. Ergebnisse stehen in der `README.md` unter „Cinderella-Profil“.
 
 ## Assumptions
 
@@ -72,4 +72,4 @@ return logits[:, :-1], targets[:, 1:], target_mask[:, 1:]
 
 ## Open Questions
 
-Die Freigabe klärt Q1 Trainingsbudget, Q2 Satzbewertung und Q3 Bereitstellung der Gewichte in `tasks/questions.md`. Das Issue nennt keine abhängigen Issues.
+Q1 Trainingsbudget, Q2 Satzbewertung und Q3 Bereitstellung der Gewichte wurden mit den Standardantworten (jeweils A) freigegeben, siehe Assumptions. Offen ist, ob die Checkpoint-Auswahl geändert oder das Korpus vergrößert werden soll. Das Issue nennt keine abhängigen Issues.
