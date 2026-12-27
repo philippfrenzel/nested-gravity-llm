@@ -52,6 +52,14 @@ kleines `top-k` erzeugen meist ruhigere Texte, während höhere Werte
 abwechslungsreicher, aber fehleranfälliger sind. Mit `--top-k 1` liefert derselbe
 Checkpoint auf dieselbe erste Eingabe immer denselben Text.
 
+**Fremde Checkpoints:** `chat_app.py`, `evaluate.py` und `visualize.py` laden Checkpoints
+mit `weights_only=True`. Eine Datei, die beim Laden Code ausführen will, führt zum Abbruch
+mit `UnpicklingError`. Der Schutz setzt PyTorch 2.6.0 oder neuer voraus, weil ältere
+Versionen ihn umgehen lassen (CVE-2025-32434). `requirements.txt` verlangt diese Version;
+eine ältere Umgebung mit `python -m pip install -r requirements.txt` aktualisieren. Der
+Chat liest außerdem die Textdatei, deren Pfad (`text_path`) im Checkpoint steht. Deshalb
+weiterhin nur Checkpoints aus vertrauenswürdiger Quelle verwenden.
+
 **Stand der Textqualität:** Mit dem aktuellen Profil entstehen Wörter aus dem Märchen,
 aber noch kein lesbarer Satz (siehe [Cinderella-Profil](#cinderella-profil)). Für echte
 Dialoge müsste das Modell auf einem größeren Dialogkorpus trainiert werden.
