@@ -1,10 +1,11 @@
 import sys
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 import torch
 
-from config import set_seed
+from config import build_config, set_seed
 from data.text_data import CharacterTextDataset
 from data.synthetic import generate_associative_recall_batch, generate_brackets_batch, generate_copy_batch
 from models import NestedGravitationalLM
@@ -149,6 +150,15 @@ class TrainingTests(unittest.TestCase):
         self.assertIsNone(args.task)
         self.assertIsNone(args.epochs)
         self.assertIsNone(args.batch_size)
+
+    def test_cinderella_profile_stays_within_training_budget(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+
+        config = build_config(SimpleNamespace(config=str(profile)))
+
+        self.assertLessEqual(config.epochs, 20)
+        self.assertEqual(config.steps_per_epoch, 60)
+        self.assertEqual(config.batch_size, 16)
 
 
 if __name__ == "__main__":

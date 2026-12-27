@@ -4,7 +4,7 @@ Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhak
 
 ## Phase 1: Grundlage
 
-- [ ] **Task 1: Budgetkonformes Profil und lauffähiger Weg vom Training zum Chat**
+- [x] **Task 1: Budgetkonformes Profil und lauffähiger Weg vom Training zum Chat**
   - `configs/cinderella.yaml` ergibt ohne Override höchstens 20 Epochen, 60 Schritte und Batchgröße 16. Ein Test prüft das.
   - Die Chat-Tests erzeugen ihren Checkpoint in einem temporären Verzeichnis. Zweimaliges Laden liefert mit Top-k 1 denselben Text.
   - Alle Tests bestehen in einem frischen Checkout ohne vorhandene Checkpoints.
