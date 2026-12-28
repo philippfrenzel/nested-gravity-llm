@@ -4,7 +4,7 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
 
 ## Phase 1: Vom Datensatz zum Checkpoint
 
-- [ ] **Task 1: Fragesätze und Kodierung**
+- [x] **Task 1: Fragesätze und Kodierung**
   - Die Dateien enthalten 112, 14 und 14 Paare in der festgelegten Verteilung. Die vier unbeantwortbaren Testfragen sind zwei themenfremde und zwei nach fehlenden Details. Das Beispiel „Wer ließ den Ball ankündigen?“ und bloße Umstellungen davon kommen im Test nicht vor.
   - Tests belegen: Keine normalisierte Frage steht in zwei Anteilen, jedes Zitat steht wörtlich in der ersten Erzählung, jedes Test- und Validierungszeichen ist im Inventar.
   - Fehlende oder fehlerhafte Dateien führen zum Abbruch. Ziele sind um ein Zeichen verschoben, die Maske umfasst genau Antwort und Endmarke.
