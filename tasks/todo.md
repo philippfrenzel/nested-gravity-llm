@@ -52,7 +52,7 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
   - Alle 14 Validierungsantworten stehen dort unverändert mit Einzelurteil.
   - Prüfung: Einträge mit der Metrikdatei und der Ausgabe von `evaluate.py --split val` abgleichen
   - Abhängigkeiten: Task 4
-- [ ] **Task 6 (nur falls S1 die Validierung nicht besteht): Läufe S2 und S3**
+- [x] **Task 6 (nur falls S1 die Validierung nicht besteht): Läufe S2 und S3**
   - Beide Läufe weichen nur in der festgelegten Einstellung von S1 ab und sind dokumentiert wie S1.
   - Der Lauf für den Test ist nach der Regel in `tasks/plan.md` gewählt. `configs/specialist.yaml` enthält dessen Einstellung.
   - Es gibt keinen vierten Lauf und keine Änderung an Daten oder Auswahlregel.

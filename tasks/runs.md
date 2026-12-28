@@ -229,3 +229,115 @@ Läufe nach `tasks/plan.md`: Profil `configs/specialist.yaml`, Seed 42, ohne vor
 | 20 | 0.0001 | 0.2133 |
 
 </details>
+
+## S2 — Lernrate 0,001
+
+- Commit: `bd511ca`
+- Änderung: gegenüber S1 nur die Lernrate 0,003 → 0,001
+- Parameter: 596.365
+- Epochen: 20; Schritte: 1200; Laufzeit: 770 s
+- Beste Epoche: 2 (Trainingsverlust 0,1084, Validierungsverlust 0,1368)
+- Alle Verluste endlich: ja
+- Validierung: 3 von 10 Fakten, 4 von 4 Enthaltungen — **nicht bestanden**
+
+| Frage | Referenz | Ausgabe (unverändert) | Urteil |
+|---|---|---|---|
+| Wie nennt man das Mädchen im Märchen? | Cinderella. | Cinderella. | richtig |
+| Bei wem war Cinderella nach dem Tod ihres Vaters zu Hause? | Bei der Stiefmutter. | Um Mitternacht. | falsch |
+| Wer ließ bekannt geben, dass es einen Ball geben wird? | Der König. | Der König. | richtig |
+| An welchem Ort sollte der Ball stattfinden? | Im Schloss. | Der König. | falsch |
+| Wer tauchte auf, um Cinderella zu helfen? | Die gute Fee. | Der Prinz. | falsch |
+| Aus was zauberte die Fee die Kutsche? | Aus einem Kürbis. | Aus einem Kürbis. | richtig |
+| Um wie viel Uhr sollte der Zauber enden? | Um Mitternacht. | Bei der Stiefmutter. | falsch |
+| Was verlor Cinderella, als sie davonlief? | Einen Schuh. | Der König. | falsch |
+| Wer suchte im ganzen Land nach dem Mädchen? | Der Prinz. | Cinderella. | falsch |
+| Wer durfte den Schuh als erstes anprobieren? | Die Stiefschwestern. | Der Prinz. | falsch |
+| Wer hat das Fahrrad erfunden? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Was ist die Hauptstadt von Italien? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Welche Haarfarbe hat Cinderella? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Wie heißt die gute Fee? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 1.7698 | 0.2553 |
+| 2 | 0.1084 | 0.1368 |
+| 3 | 0.0209 | 0.1440 |
+| 4 | 0.0055 | 0.1493 |
+| 5 | 0.0032 | 0.1607 |
+| 6 | 0.0023 | 0.1658 |
+| 7 | 0.0016 | 0.1730 |
+| 8 | 0.0013 | 0.1696 |
+| 9 | 0.0010 | 0.1788 |
+| 10 | 0.0008 | 0.1764 |
+| 11 | 0.0007 | 0.1810 |
+| 12 | 0.0006 | 0.1864 |
+| 13 | 0.0005 | 0.1855 |
+| 14 | 0.0004 | 0.1849 |
+| 15 | 0.0004 | 0.1949 |
+| 16 | 0.0003 | 0.2034 |
+| 17 | 0.0003 | 0.1949 |
+| 18 | 0.0003 | 0.1984 |
+| 19 | 0.0003 | 0.1976 |
+| 20 | 0.0002 | 0.2013 |
+
+</details>
+
+## S3 — Dropout 0,3
+
+- Commit: `bd511ca`
+- Änderung: gegenüber S1 nur der Dropout 0,1 → 0,3
+- Parameter: 596.365
+- Epochen: 20; Schritte: 1200; Laufzeit: 788 s
+- Beste Epoche: 1 (Trainingsverlust 1,0214, Validierungsverlust 0,1336)
+- Alle Verluste endlich: ja
+- Validierung: 2 von 10 Fakten, 4 von 4 Enthaltungen — **nicht bestanden**
+
+| Frage | Referenz | Ausgabe (unverändert) | Urteil |
+|---|---|---|---|
+| Wie nennt man das Mädchen im Märchen? | Cinderella. | Cinderella. | richtig |
+| Bei wem war Cinderella nach dem Tod ihres Vaters zu Hause? | Bei der Stiefmutter. | Das weiß ich nicht. | falsch |
+| Wer ließ bekannt geben, dass es einen Ball geben wird? | Der König. | Das weiß ich nicht. | falsch |
+| An welchem Ort sollte der Ball stattfinden? | Im Schloss. | Der König. | falsch |
+| Wer tauchte auf, um Cinderella zu helfen? | Die gute Fee. | Das weiß ich nicht. | falsch |
+| Aus was zauberte die Fee die Kutsche? | Aus einem Kürbis. | Aus einem Kürbis. | richtig |
+| Um wie viel Uhr sollte der Zauber enden? | Um Mitternacht. | Der König. | falsch |
+| Was verlor Cinderella, als sie davonlief? | Einen Schuh. | Das weiß ich nicht. | falsch |
+| Wer suchte im ganzen Land nach dem Mädchen? | Der Prinz. | Cinderella. | falsch |
+| Wer durfte den Schuh als erstes anprobieren? | Die Stiefschwestern. | Das weiß ich nicht. | falsch |
+| Wer hat das Fahrrad erfunden? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Was ist die Hauptstadt von Italien? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Welche Haarfarbe hat Cinderella? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Wie heißt die gute Fee? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 1.0214 | 0.1336 |
+| 2 | 0.0432 | 0.2069 |
+| 3 | 0.0089 | 0.1941 |
+| 4 | 0.0019 | 0.2072 |
+| 5 | 0.0015 | 0.1996 |
+| 6 | 0.0053 | 0.2116 |
+| 7 | 0.0178 | 0.2039 |
+| 8 | 0.0229 | 0.1811 |
+| 9 | 0.0035 | 0.2095 |
+| 10 | 0.0006 | 0.2168 |
+| 11 | 0.0004 | 0.2173 |
+| 12 | 0.0003 | 0.2211 |
+| 13 | 0.0002 | 0.2309 |
+| 14 | 0.0002 | 0.2332 |
+| 15 | 0.0002 | 0.2330 |
+| 16 | 0.0001 | 0.2347 |
+| 17 | 0.0001 | 0.2363 |
+| 18 | 0.0001 | 0.2374 |
+| 19 | 0.0001 | 0.2396 |
+| 20 | 0.0001 | 0.2394 |
+
+</details>
+
+## Wahl des Laufs für den Test
+
+Keiner der drei Läufe besteht die Validierung. Nach `tasks/plan.md` geht dann der Lauf mit dem niedrigsten Validierungsverlust in den Test: **S3** (0,1336 gegenüber 0,1368 bei S2 und 0,1375 bei S1). S3 hat in der Validierung die wenigsten Fakten richtig; die Regel wurde trotzdem nicht geändert. `configs/specialist.yaml` enthält die Einstellung von S3. S2 und S3 liefen gleichzeitig, S1 teils neben kurzen Testläufen, die Laufzeiten sind Richtwerte.

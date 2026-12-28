@@ -6,7 +6,7 @@ vocab_size: 32
 embedding_dim: 64
 hidden_dim: 192
 num_layers: 2
-dropout: 0.1
+dropout: 0.3
 max_sequence_length: 256
 gravity_dim: 16
 num_centers: 8
