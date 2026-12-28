@@ -52,6 +52,8 @@ def main() -> None:
     if args.task is not None:
         config.task = args.task
     set_seed(config.seed)
+    # Paragraph anchoring is a training aid; every evaluated split draws uniform windows.
+    config.text_anchor_fraction = 0.0
     text_dataset = load_dataset(config, ("train", args.split))
     model = make_model(config)
     model.load_state_dict(payload["model_state"])

@@ -74,7 +74,21 @@ class SpecialistEvaluationTests(unittest.TestCase):
         run(report, "--output-root", str(self.root))
 
         self.assertTrue((self.root / "plots" / "loss_curve.png").exists())
-        self.assertIn("nested_gravity_specialist_qa", (self.root / "report.html").read_text(encoding="utf-8"))
+        page = (self.root / "report.html").read_text(encoding="utf-8")
+        self.assertIn("nested_gravity_specialist_qa", page)
+        self.assertNotIn("beste Copy-Messung", page)
+
+
+class TextEvaluationCompatibilityTests(unittest.TestCase):
+    def test_train_split_of_an_anchored_text_checkpoint_keeps_uniform_windows(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        checkpoint = train_tiny(Path(temporary.name), task="text", text_anchor_fraction=1.0, text_sequence_length=16)
+
+        with mock.patch.object(evaluate, "load_dataset", wraps=evaluate.load_dataset) as load:
+            run(evaluate, "--checkpoint", str(checkpoint), "--split", "train")
+
+        self.assertEqual(load.call_args.args[0].text_anchor_fraction, 0.0)
 
 
 if __name__ == "__main__":

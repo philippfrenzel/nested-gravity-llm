@@ -178,7 +178,8 @@ def best_bracket_metric(results: list[ExperimentResult], model: str, depth: int)
 
 
 def nested_diagnostics(results: list[ExperimentResult]) -> dict[str, str]:
-    nested = [result for result in results if result.model == "nested_gravity"]
+    # Specialist runs answer questions; their accuracy is no copy measurement.
+    nested = [result for result in results if result.model == "nested_gravity" and result.task != "specialist"]
     best_copy = max(
         nested,
         key=lambda item: metric_value(item, f"accuracy_at_gap_{item.axis_value}", "accuracy") or -1.0,
