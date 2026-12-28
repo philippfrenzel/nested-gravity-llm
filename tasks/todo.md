@@ -31,7 +31,7 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
   - Unbekannte Zeichen und zu lange Fragen ergeben eine verständliche Fehlermeldung. Es gibt keine Ersatzantwort. Bisherige Text-Checkpoints liefern dieselbe Fortsetzung wie zuvor.
   - Prüfung: `python3 -m unittest tests.test_chat_app tests.test_specialist_chat -v`, dazu die Seite mit einem kurz trainierten Checkpoint im Browser ansehen
   - Abhängigkeiten: Task 2
-- [ ] **Task 4: Auswertung mit Antworten**
+- [x] **Task 4: Auswertung mit Antworten**
   - Ausgabe und JSON-Datei enthalten je Frage Referenz, Fundstelle und unveränderte Antwort sowie den Verlust. Die Einstellungen sind Top-k 1, Temperatur 0,2 und 128 Zeichen.
   - Ein Test belegt, dass Chat und Auswertung nach erneutem Laden dieselben Antworten geben und nur die Frage in die Generierung geht.
   - `visualize.py` und `report.py` verarbeiten einen Spezialisten-Lauf ohne Fehler.

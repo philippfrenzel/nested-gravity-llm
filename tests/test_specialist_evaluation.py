@@ -1,0 +1,81 @@
+"""Tests for evaluating, visualizing and reporting a specialist checkpoint."""
+
+import contextlib
+import io
+import json
+import math
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import matplotlib
+
+import evaluate
+import report
+import visualize
+from chat_app import TextGenerator
+from tests.specialist_support import DATA_DIR, train_tiny
+
+matplotlib.use("Agg")
+
+
+def run(module, *args):
+    with mock.patch.object(sys, "argv", [f"{module.__name__}.py", *args]), contextlib.redirect_stdout(io.StringIO()) as out:
+        module.main()
+    return out.getvalue()
+
+
+class SpecialistEvaluationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.root = Path(temporary.name)
+        cls.checkpoint = train_tiny(cls.root)
+        # A barely trained model never emits the end mark, so keep the answers short here.
+        with mock.patch.dict(evaluate.ANSWER_SETTINGS, max_new_tokens=6):
+            cls.printed = json.loads(
+                run(evaluate, "--checkpoint", str(cls.checkpoint), "--task", "specialist", "--split", "test")
+            )
+        path = cls.root / "metrics" / "nested_gravity_specialist_qa_test_evaluation.json"
+        cls.saved = json.loads(path.read_text(encoding="utf-8"))
+
+    def test_output_lists_every_question_with_reference_source_and_answer(self):
+        pairs = [json.loads(line) for line in (DATA_DIR / "test.jsonl").read_text(encoding="utf-8").splitlines()]
+
+        self.assertEqual(self.printed, self.saved)
+        self.assertTrue(math.isfinite(self.saved["loss"]))
+        self.assertEqual(
+            [(item["question"], item["reference"], item["source"]) for item in self.saved["answers"]],
+            [(pair["question"], pair["answer"], pair["source"]) for pair in pairs],
+        )
+
+    def test_answers_use_the_fixed_generation_settings(self):
+        self.assertEqual(evaluate.ANSWER_SETTINGS, {"top_k": 1, "temperature": 0.2, "max_new_tokens": 128})
+
+    def test_a_reloaded_chat_gives_the_same_answers(self):
+        chat = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=6, top_k=1)
+
+        for item in self.saved["answers"]:
+            self.assertEqual(chat.generate(item["question"]), item["answer"])
+
+    def test_only_the_question_reaches_generation(self):
+        with mock.patch.object(TextGenerator, "generate", autospec=True, return_value="x") as generate:
+            run(evaluate, "--checkpoint", str(self.checkpoint), "--split", "val")
+
+        asked = [call.args[1] for call in generate.call_args_list]
+        pairs = [json.loads(line) for line in (DATA_DIR / "val.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(asked, [pair["question"] for pair in pairs])
+
+    def test_visualize_and_report_process_the_run(self):
+        run(visualize, "--checkpoint", str(self.checkpoint))
+        run(report, "--output-root", str(self.root))
+
+        self.assertTrue((self.root / "plots" / "loss_curve.png").exists())
+        self.assertIn("nested_gravity_specialist_qa", (self.root / "report.html").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
