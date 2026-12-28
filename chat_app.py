@@ -10,6 +10,7 @@ from typing import Any
 import torch
 
 from config import ExperimentConfig
+from data.specialist import SpecialistDataset
 from data.text_data import CharacterTextDataset
 from train import make_model
 
@@ -88,18 +89,47 @@ PAGE = """<!doctype html>
 </body>
 </html>"""
 
+# The question mode differs from the continuation page only in these texts.
+SPECIALIST_TEXTS = {
+    "Zeichenbasierte Fortsetzung mit dem trainierten Textmodell.": (
+        "Fragemodus. Wissensbereich: Figuren und Handlung aus „Cinderella - Erste Erzählung“. "
+        "Jede Frage wird für sich beantwortet."
+    ),
+    'aria-label="Nachricht" placeholder="Schreibe einen Anfang ..."': 'aria-label="Frage" placeholder="Stelle eine Frage ..."',
+}
+
+
+def page_for(task: str) -> str:
+    """The HTML page for a checkpoint of the given task."""
+    page = PAGE
+    if task == "specialist":
+        for old, new in SPECIALIST_TEXTS.items():
+            page = page.replace(old, new)
+    return page
+
 
 class TextGenerator:
+    """Loads a text or specialist checkpoint and answers one prompt at a time."""
+
     def __init__(self, checkpoint_path: Path, temperature: float, max_new_tokens: int, top_k: int = 5) -> None:
         checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         if "config" not in checkpoint or "model_state" not in checkpoint:
             raise ValueError("Checkpoint must contain 'config' and 'model_state'.")
         self.config = ExperimentConfig(**checkpoint["config"])
-        if self.config.task != "text":
-            raise ValueError("The chat application requires a checkpoint trained with task='text'.")
-        self.tokenizer = CharacterTextDataset.from_path(
-            self.config.text_path, self.config.text_sequence_length, self.config.seed
-        ).tokenizer
+        if self.config.task == "specialist":
+            self.dataset = SpecialistDataset.load(
+                self.config.specialist_data_dir, self.config.text_path, ("train",), self.config.seed
+            )
+            self.tokenizer = self.dataset.tokenizer
+            if checkpoint.get("vocab") != self.tokenizer.vocab:
+                raise ValueError("The character inventory of the data files does not match the checkpoint.")
+        elif self.config.task == "text":
+            self.dataset = None
+            self.tokenizer = CharacterTextDataset.from_path(
+                self.config.text_path, self.config.text_sequence_length, self.config.seed
+            ).tokenizer
+        else:
+            raise ValueError("The chat application requires a checkpoint trained with task='text' or 'specialist'.")
         self.model = make_model(self.config)
         self.model.load_state_dict(checkpoint["model_state"])
         self.model.eval()
@@ -107,11 +137,15 @@ class TextGenerator:
         self.max_new_tokens = max_new_tokens
         self.top_k = top_k
 
-        if len(self.tokenizer.vocab) != self.config.vocab_size:
+        vocab_size = self.dataset.vocab_size if self.dataset else len(self.tokenizer.vocab)
+        if vocab_size != self.config.vocab_size:
             raise ValueError("Tokenizer vocabulary does not match the checkpoint. Check text_path in its configuration.")
 
     @torch.inference_mode()
     def generate(self, prompt: str) -> str:
+        """The continuation of a text prompt, or the answer to a specialist question."""
+        if self.dataset is not None:
+            return self._answer(prompt)
         if not prompt:
             raise ValueError("Please enter a prompt.")
         unknown = sorted(set(prompt) - set(self.tokenizer.vocab))
@@ -122,12 +156,42 @@ class TextGenerator:
         generated: list[int] = []
         context_length = max(1, self.config.max_sequence_length)
         for _ in range(self.max_new_tokens):
-            context = torch.tensor([token_ids[-context_length:]], dtype=torch.long)
-            logits = self.model(context)
-            next_token_logits = logits[0, -1] / self.temperature
-            top_values, top_indices = torch.topk(next_token_logits, min(self.top_k, next_token_logits.numel()))
-            sampled_index = torch.multinomial(torch.softmax(top_values, dim=-1), 1)
-            next_token = top_indices[sampled_index].item()
+            next_token = self._next_token(token_ids[-context_length:])
+            token_ids.append(next_token)
+            generated.append(next_token)
+        return self.tokenizer.decode(generated)
+
+    def _next_token(self, context: list[int], banned: int | None = None) -> int:
+        """Top-k sample after `context`; `banned` is a token id that may not be drawn."""
+        logits = self.model(torch.tensor([context], dtype=torch.long))
+        next_token_logits = logits[0, -1] / self.temperature
+        if banned is not None:
+            next_token_logits[banned] = float("-inf")
+        top_values, top_indices = torch.topk(next_token_logits, min(self.top_k, next_token_logits.numel()))
+        sampled_index = torch.multinomial(torch.softmax(top_values, dim=-1), 1)
+        return top_indices[sampled_index].item()
+
+    def _answer(self, question: str) -> str:
+        """Characters generated after the question up to the end mark or the length limit.
+
+        The question stays in the context as a whole, so it may use at most half
+        of max_sequence_length and the answer ends when the context is full.
+        """
+        if not question:
+            raise ValueError("Bitte gib eine Frage ein.")
+        unknown = sorted(set(question) - set(self.tokenizer.vocab))
+        if unknown:
+            raise ValueError(f"Diese Zeichen kennt das Modell nicht: {''.join(unknown)!r}")
+        longest = self.config.max_sequence_length // 2
+        if len(question) > longest:
+            raise ValueError(f"Die Frage ist zu lang (höchstens {longest} Zeichen).")
+
+        token_ids = self.dataset.encode_question(question)
+        generated: list[int] = []
+        for _ in range(min(self.max_new_tokens, self.config.max_sequence_length - len(token_ids))):
+            next_token = self._next_token(token_ids, banned=self.dataset.separator_id)
+            if next_token == self.dataset.end_id:
+                break
             token_ids.append(next_token)
             generated.append(next_token)
         return self.tokenizer.decode(generated)
@@ -139,7 +203,7 @@ def make_handler(generator: TextGenerator) -> type[BaseHTTPRequestHandler]:
             if self.path != "/":
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
-            page = PAGE.encode("utf-8")
+            page = page_for(generator.config.task).encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
@@ -175,7 +239,7 @@ def make_handler(generator: TextGenerator) -> type[BaseHTTPRequestHandler]:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Serve a small local interface for a text checkpoint.")
+    parser = argparse.ArgumentParser(description="Serve a small local interface for a text or specialist checkpoint.")
     parser.add_argument("--checkpoint", type=Path, default=Path("outputs/checkpoints/nested_gravity_text_char_best.pt"))
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--temperature", type=float, default=0.2)

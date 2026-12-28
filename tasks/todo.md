@@ -25,7 +25,7 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
 
 ## Phase 2: Fragen und auswerten
 
-- [ ] **Task 3: Fragemodus im Chat**
+- [x] **Task 3: Fragemodus im Chat**
   - Mit einem Spezialisten-Checkpoint zeigt die Seite Fragemodus und Wissensbereich, sonst die bisherige Oberfläche.
   - Die Generierung endet an der Endmarke oder nach der Höchstzahl neuer Zeichen. Die Antwort enthält weder Frage noch Marken, und jede Frage wird unabhängig von früheren beantwortet.
   - Unbekannte Zeichen und zu lange Fragen ergeben eine verständliche Fehlermeldung. Es gibt keine Ersatzantwort. Bisherige Text-Checkpoints liefern dieselbe Fortsetzung wie zuvor.
