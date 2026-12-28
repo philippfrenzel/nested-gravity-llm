@@ -46,7 +46,7 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
 
 ## Phase 3: Läufe und Nachweis
 
-- [ ] **Task 5: Lauf S1 beurteilen**
+- [x] **Task 5: Lauf S1 beurteilen**
   - S1 lief vollständig im Budget, mit Seed 42, ohne vorgeladene Gewichte und mit endlichen Verlusten.
   - `tasks/runs.md` nennt Commit, Einstellung, Parameterzahl, Schritte, Laufzeit, beste Epoche und Verluste.
   - Alle 14 Validierungsantworten stehen dort unverändert mit Einzelurteil.
