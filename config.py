@@ -49,6 +49,7 @@ class ExperimentConfig:
     max_depth: int = 4
     noise_tokens: int = 0
     text_sequence_length: int = 128
+    text_anchor_fraction: float = 0.0
     center_loss_weight: float = 1e-3
     entropy_loss_weight: float = 0.0
     repulsion_loss_weight: float = 0.0
@@ -57,6 +58,7 @@ class ExperimentConfig:
     use_nested_bridges: bool = False
     bridge_strength: float = 1.0
     use_repulsion: bool = False
+    normalize_local_force: bool = False
     output_root: str = "outputs"
     config_path: Optional[str] = None
     checkpoint_path: Optional[str] = None

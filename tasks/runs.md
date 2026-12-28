@@ -1,0 +1,173 @@
+# Trainingsläufe
+
+Alle Läufe: Seed 42, ohne vorgeladene Gewichte, CPU mit `OMP_NUM_THREADS=1`, Python 3.12.3, PyTorch 2.16.0+cpu. R0 und R1 liefen gleichzeitig auf derselben Maschine, die Laufzeiten sind daher nur Richtwerte.
+
+## R0 — Ausgangslauf
+
+- Commit: `ab7e6db`
+- Änderung: keine (Lernrate 3e-4, Zentren über den Batch gemittelt); nur das Budget auf 20 Epochen begrenzt.
+- Epochen: 20 von höchstens 20; Schritte: 1200
+- Beste Epoche: 15 (Trainingsverlust 1.3184, Validierungsverlust 1.7682)
+- Alle Verluste endlich: ja
+- Laufzeit: 935 s
+
+Ausgabe nach `Es war einmal` (Top-k 1, Temperatur 0,2, 128 Zeichen), unverändert:
+
+```text
+t der Stiefmutter die Schuhen die Schuhe die Schuhe sie erschlied den und sticht in der Schuh zu der Schuh und sich einen die St
+```
+
+Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Stiefmutter“, „Schuhe“). Grammatik: nein, kein vollständiger Satz. Bezug zum Märchen: ja, nur über einzelne Wörter. Keine Schleife: nein („die Schuhen die Schuhe die Schuhe“).
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 3.4594 | 2.9665 |
+| 2 | 2.6923 | 2.4482 |
+| 3 | 2.2759 | 2.1545 |
+| 4 | 2.0209 | 1.9954 |
+| 5 | 1.8645 | 1.9069 |
+| 6 | 1.7397 | 1.8618 |
+| 7 | 1.6566 | 1.8327 |
+| 8 | 1.5926 | 1.8153 |
+| 9 | 1.5458 | 1.7939 |
+| 10 | 1.4903 | 1.7835 |
+| 11 | 1.4463 | 1.7840 |
+| 12 | 1.4040 | 1.7784 |
+| 13 | 1.3714 | 1.7690 |
+| 14 | 1.3435 | 1.7726 |
+| 15 | 1.3184 | 1.7682 |
+| 16 | 1.2866 | 1.7753 |
+| 17 | 1.2615 | 1.7719 |
+| 18 | 1.2297 | 1.7839 |
+| 19 | 1.2122 | 1.7717 |
+| 20 | 1.1797 | 1.7744 |
+
+</details>
+
+## R1 — Lernrate 3e-3
+
+- Commit: `9218659`
+- Änderung: Lernrate 3e-4 → 3e-3, dazu Zentren je Sequenz (Task 3).
+- Epochen: 13 von höchstens 20; Schritte: 780
+- Beste Epoche: 3 (Trainingsverlust 1.2001, Validierungsverlust 1.6342)
+- Alle Verluste endlich: ja
+- Laufzeit: 570 s
+
+Ausgabe nach `Es war einmal` (Top-k 1, Temperatur 0,2, 128 Zeichen), unverändert:
+
+```text
+ten und gangesternte sie selbst in die Stiefschwestern sensscht zur Cinderella an der Schuh ihre Stiefschwestern und war der Sch
+```
+
+Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Stiefschwestern“, „Schuh“). Grammatik: nein, die Ausgabe beginnt mitten im Wort. Bezug zum Märchen: ja („Cinderella“, „Stiefschwestern“). Keine Schleife: ja. Gegenüber R0: niedrigerer Validierungsverlust (1,6342 statt 1,7682), schon in Epoche 3 statt 15; danach Überanpassung. Keine Wiederholungsschleife mehr, aber weiterhin kein Satz.
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 2.4586 | 1.8572 |
+| 2 | 1.5434 | 1.6363 |
+| 3 | 1.2001 | 1.6342 |
+| 4 | 0.9703 | 1.6816 |
+| 5 | 0.8002 | 1.7706 |
+| 6 | 0.6705 | 1.8811 |
+| 7 | 0.5777 | 1.9971 |
+| 8 | 0.5057 | 2.0227 |
+| 9 | 0.4531 | 2.1156 |
+| 10 | 0.3979 | 2.2264 |
+| 11 | 0.3592 | 2.3262 |
+| 12 | 0.3327 | 2.3834 |
+| 13 | 0.3029 | 2.4233 |
+
+</details>
+
+## R2 — Fenster an Absatzanfängen
+
+- Commit: `2b77439`
+- Änderung: zusätzlich zu R1 beginnt ein Viertel der Trainingsfenster an einem Absatzanfang (`text_anchor_fraction: 0.25`).
+- Epochen: 12 von höchstens 20; Schritte: 720
+- Beste Epoche: 2 (Trainingsverlust 1.4834, Validierungsverlust 1.6487)
+- Alle Verluste endlich: ja
+- Laufzeit: 646 s
+
+Ausgabe nach `Es war einmal` (Top-k 1, Temperatur 0,2, 128 Zeichen), unverändert:
+
+```text
+ eine Schuhe und der Schuh und einen der Prinz an der Schuh und der Schuh an der Prinz fand der Schuh und erster sie einen sie d
+```
+
+Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Schuh“, „Prinz“). Grammatik: nein. Bezug zum Märchen: ja („Prinz“, „Schuh“). Keine Schleife: nein („der Schuh und“ wiederholt sich).
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 2.3860 | 1.8233 |
+| 2 | 1.4834 | 1.6487 |
+| 3 | 1.1375 | 1.7348 |
+| 4 | 0.9162 | 1.7967 |
+| 5 | 0.7602 | 1.8996 |
+| 6 | 0.6381 | 2.0063 |
+| 7 | 0.5591 | 2.0228 |
+| 8 | 0.4817 | 2.1277 |
+| 9 | 0.4265 | 2.2406 |
+| 10 | 0.3720 | 2.3540 |
+| 11 | 0.3348 | 2.4223 |
+| 12 | 0.3150 | 2.4708 |
+
+</details>
+
+## R3 — Normierte lokale Kraft
+
+- Commit: `85af38a`
+- Änderung: zusätzlich zu R2 wird die lokale Kraft durch die Summe der Kernelgewichte geteilt (`normalize_local_force: true`).
+- Epochen: 12 von höchstens 20; Schritte: 720
+- Beste Epoche: 2 (Trainingsverlust 1.4962, Validierungsverlust 1.6395)
+- Alle Verluste endlich: ja
+- Laufzeit: 540 s
+
+Ausgabe nach `Es war einmal` (Top-k 1, Temperatur 0,2, 128 Zeichen), unverändert:
+
+```text
+ ein das seiten und den Schuh an der Prinz fand der Prinz das allen das als der Prinz und den Schuh an der Prinz fand der Prinz 
+```
+
+Urteil: **nicht bestanden.** Satzende: nein. Substantiv: ja („Schuh“, „Prinz“). Grammatik: nein. Bezug zum Märchen: ja („Prinz“, „Schuh“). Keine Schleife: nein („der Prinz“, „den Schuh an der Prinz fand der Prinz“ wiederholt sich).
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 2.4661 | 1.8264 |
+| 2 | 1.4962 | 1.6395 |
+| 3 | 1.1304 | 1.6873 |
+| 4 | 0.9098 | 1.7822 |
+| 5 | 0.7463 | 1.8397 |
+| 6 | 0.6353 | 1.9238 |
+| 7 | 0.5499 | 2.0273 |
+| 8 | 0.4793 | 2.1697 |
+| 9 | 0.4280 | 2.1612 |
+| 10 | 0.3769 | 2.2963 |
+| 11 | 0.3365 | 2.3886 |
+| 12 | 0.3256 | 2.3678 |
+
+</details>
+
+## Ergebnis nach Checkpoint C
+
+Keiner der vier Läufe liefert einen lesbaren Satz. Erfolgskriterium 2 der Spezifikation ist nicht erfüllt, Task 7 bleibt offen und ein fünfter Lauf wurde nicht gestartet.
+
+| Lauf | Änderung (kumulativ) | Beste Epoche | Validierungsverlust | Satzende | Urteil |
+|---|---|---|---|---|---|
+| R0 | Ausgangszustand | 15 | 1,7682 | nein | nicht bestanden |
+| R1 | Zentren je Sequenz, Lernrate 3e-3 | 3 | 1,6342 | nein | nicht bestanden |
+| R2 | Fenster an Absatzanfängen | 2 | 1,6487 | nein | nicht bestanden |
+| R3 | Lokale Kraft normiert | 2 | 1,6395 | nein | nicht bestanden |
+
+**Beobachtung.** Mit Lernrate 3e-3 liegt der beste Validierungsverlust in Epoche 2 oder 3. Danach sinkt der Trainingsverlust weiter, während der Validierungsverlust steigt. Eine Epoche zieht 60 × 16 × 128 = 122.880 Zeichen aus einem Trainingsanteil von rund 10.700 Zeichen. Gespeichert wird also ein Stand, der den Text erst wenige Dutzend Male gesehen hat. R2 und R3 unterscheiden sich im Verlust kaum von R1, ein Nutzen dieser beiden Änderungen ist nicht belegt.
+
+**Vorschlag (braucht Zustimmung, nicht getestet).** Die Auswahl des Checkpoints ändern: den letzten Stand oder den mit dem niedrigsten Trainingsverlust bewerten statt den mit dem niedrigsten Validierungsverlust. Nach Q2 A darf der Satz aus dem Trainingsmaterial stammen, dann ist Überanpassung kein Hindernis. Das ändert Erfolgskriterium 1 und die Abbruchregel (`early_stopping_patience`). Spätere Stände wurden weder gespeichert noch angesehen, ob sie einen Satz liefern, ist offen.
+
+**Alternative.** Das Korpus deutlich vergrößern (laut Spezifikation vorab abzustimmen).

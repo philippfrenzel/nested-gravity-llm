@@ -20,10 +20,10 @@ gravity_power: 1.0
 force_clip: 5.0
 temperature: 0.5
 ema_alpha: 0.05
-learning_rate: 0.0003
+learning_rate: 0.003
 weight_decay: 0.0001
 gradient_clip_norm: 1.0
-epochs: 40
+epochs: 20
 batch_size: 16
 steps_per_epoch: 60
 val_steps: 15
@@ -42,5 +42,7 @@ use_nesting: true
 use_nested_bridges: false
 bridge_strength: 1.0
 use_repulsion: false
+normalize_local_force: true
 output_root: outputs
 text_path: data/cinderella_expanded.txt
+text_anchor_fraction: 0.25

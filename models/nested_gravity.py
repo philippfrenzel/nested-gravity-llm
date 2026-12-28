@@ -32,6 +32,7 @@ class NestedGravitationalLM(nn.Module):
         use_nested_bridges: bool = False,
         bridge_strength: float = 1.0,
         use_repulsion: bool = False,
+        normalize_local_force: bool = False,
         **_: Dict,
     ) -> None:
         super().__init__()
@@ -54,6 +55,7 @@ class NestedGravitationalLM(nn.Module):
         self.use_nested_bridges = use_nested_bridges
         self.bridge_strength = bridge_strength
         self.use_repulsion = use_repulsion
+        self.normalize_local_force = normalize_local_force
 
         if use_nested_bridges:
             if num_parent_centers < 1:
@@ -111,17 +113,39 @@ class NestedGravitationalLM(nn.Module):
         )
         return relative_density, switch
 
+    def _combine_local_force(
+        self,
+        gate: torch.Tensor,
+        kernel: torch.Tensor,
+        direction: torch.Tensor,
+        values: torch.Tensor,
+    ) -> torch.Tensor:
+        """Unclipped pull of the neighbors, shape (batch, hidden).
+
+        gate and kernel are (batch, neighbors), direction and values are
+        (batch, neighbors, hidden). With normalize_local_force the sum is divided
+        by the total kernel weight, so it does not grow with the neighbor count.
+        """
+        force = ((gate * kernel).unsqueeze(-1) * direction * values).sum(dim=1)
+        if self.normalize_local_force:
+            force = force / kernel.sum(dim=1, keepdim=True).clamp_min(1e-8)
+        return force
+
     def _update_centers(
         self,
         center_values: torch.Tensor,
         assignments: torch.Tensor,
         hidden_state: torch.Tensor,
     ) -> torch.Tensor:
+        """EMA step of each sequence's own center values, so batch rows never mix.
+
+        center_values is (batch, centers, hidden), assignments (batch, centers),
+        hidden_state (batch, hidden). Matches a batch of one, as used by the chat.
+        """
         with torch.no_grad():
-            assignment_mass = assignments.sum(dim=0).unsqueeze(-1).clamp_min(1e-6)
-            weighted_hidden = assignments.transpose(0, 1) @ hidden_state
-            weighted_hidden = weighted_hidden / assignment_mass
-            decay = self.ema_alpha * assignments.mean(dim=0).unsqueeze(-1)
+            mass = assignments.unsqueeze(-1)
+            weighted_hidden = mass * hidden_state.unsqueeze(1) / mass.clamp_min(1e-6)
+            decay = self.ema_alpha * mass
             return center_values * (1.0 - decay) + decay * weighted_hidden
 
     def repulsion_regularization(self) -> torch.Tensor:
@@ -155,7 +179,8 @@ class NestedGravitationalLM(nn.Module):
         token_center_distances = []
         token_token_distances = []
         assignment_history = []
-        center_values = self.center_values.detach().clone()
+        # Each sequence starts from the stored values and keeps its own copy.
+        center_values = self.center_values.detach().repeat(batch_size, 1, 1)
         center_loads = embedded.new_zeros(batch_size, self.num_centers)
         positions_trace = []
         assignment_trace = []
@@ -198,7 +223,7 @@ class NestedGravitationalLM(nn.Module):
                 gate = torch.sigmoid(self.local_gate(gate_input)).squeeze(-1)
                 direction = torch.tanh(self.local_direction(delta))
                 values = self.local_value(prev_hidden)
-                raw_force = ((gate * kernel).unsqueeze(-1) * direction * values).sum(dim=1)
+                raw_force = self._combine_local_force(gate, kernel, direction, values)
                 local_force = torch.clamp(raw_force, min=-self.force_clip, max=self.force_clip)
                 clipped_fraction.append((raw_force.abs() > self.force_clip).float().mean())
                 interaction_trace[t, start : start + prev_hidden.size(1)] = (gate[0] * kernel[0]).detach()
@@ -222,7 +247,7 @@ class NestedGravitationalLM(nn.Module):
             if self.use_nesting:
                 center_kernel = self._kernel(center_dist2)
                 direction = torch.tanh(self.center_direction(center_delta))
-                projected_center_values = self.center_value_proj(center_values).unsqueeze(0).expand(batch_size, -1, -1)
+                projected_center_values = self.center_value_proj(center_values)
                 raw_force = (assignments * center_kernel).unsqueeze(-1) * direction * projected_center_values
                 nesting_force = torch.clamp(raw_force.sum(dim=1), min=-self.force_clip, max=self.force_clip)
 
@@ -246,7 +271,9 @@ class NestedGravitationalLM(nn.Module):
 
                         relative_density, switch = self._density_switch(level_loads)
                         route_probability = route_probability * switch
-                        bridge_context = bridge_context + route_probability * (upper_assignments @ upper_values)
+                        bridge_context = bridge_context + route_probability * torch.einsum(
+                            "bu,buh->bh", upper_assignments, upper_values
+                        )
                         step_densities.append(relative_density.mean())
                         step_switches.append(route_probability.mean())
 
@@ -329,7 +356,8 @@ class NestedGravitationalLM(nn.Module):
         }
         if self.training and self.use_nesting:
             with torch.no_grad():
-                self.center_values.copy_(center_values)
+                # The checkpoint keeps one (centers, hidden) table: the batch mean.
+                self.center_values.copy_(center_values.mean(dim=0))
         if return_metrics:
             return stacked_logits, dict(self.latest_metrics)
         return stacked_logits

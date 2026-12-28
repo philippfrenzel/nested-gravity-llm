@@ -249,7 +249,9 @@ def main() -> None:
     (output_root / "metrics").mkdir(parents=True, exist_ok=True)
     (output_root / "plots").mkdir(parents=True, exist_ok=True)
 
-    text_dataset = CharacterTextDataset.from_path(config.text_path, config.text_sequence_length, config.seed) if config.task == "text" else None
+    text_dataset = CharacterTextDataset.from_path(
+        config.text_path, config.text_sequence_length, config.seed, config.text_anchor_fraction
+    ) if config.task == "text" else None
     if config.task == "text" and text_dataset is not None:
         config.vocab_size = len(text_dataset.tokenizer.vocab)
     model = make_model(config)

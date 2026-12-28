@@ -1,14 +1,21 @@
+import contextlib
+import io
+import re
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
+import numpy as np
 import torch
 
-from config import set_seed
+from config import build_config, set_seed
 from data.text_data import CharacterTextDataset
 from data.synthetic import generate_associative_recall_batch, generate_brackets_batch, generate_copy_batch
 from models import NestedGravitationalLM
-from train import extra_task_metrics, get_batch, parse_args, sequence_metrics, train_or_eval_epoch
+from train import extra_task_metrics, get_batch, main, parse_args, sequence_metrics, train_or_eval_epoch
 
 
 class TrainingTests(unittest.TestCase):
@@ -149,6 +156,140 @@ class TrainingTests(unittest.TestCase):
         self.assertIsNone(args.task)
         self.assertIsNone(args.epochs)
         self.assertIsNone(args.batch_size)
+
+    def test_training_step_with_bridges_has_finite_gradients_and_updates_weights(self):
+        set_seed(42)
+        model = NestedGravitationalLM(
+            vocab_size=16,
+            embedding_dim=32,
+            hidden_dim=32,
+            gravity_dim=8,
+            num_centers=4,
+            local_window=4,
+            use_nested_bridges=True,
+        )
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        batch = generate_copy_batch(batch_size=4, memory_length=4, gap_length=8, vocab_size=16, seed=42)
+        before = model.center_value_proj.weight.detach().clone()
+
+        loss = sequence_metrics(model(batch["inputs"]), batch["targets"], batch["target_mask"])["loss"]
+        loss.backward()
+        optimizer.step()
+
+        self.assertTrue(all(torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None))
+        self.assertFalse(torch.equal(model.center_value_proj.weight, before))
+
+    def test_cinderella_profile_stays_within_training_budget(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+
+        config = build_config(SimpleNamespace(config=str(profile)))
+
+        self.assertLessEqual(config.epochs, 20)
+        self.assertEqual(config.steps_per_epoch, 60)
+        self.assertEqual(config.batch_size, 16)
+
+    def test_anchored_windows_start_at_training_paragraphs(self):
+        text = "".join(f"Absatz {index:02d} beginnt hier und endet.\n\n" for index in range(40))
+        train_text = text[: int(len(text) * 0.8)]
+        paragraph_starts = {m.start() for m in re.finditer("Absatz", train_text) if m.start() <= len(train_text) - 17}
+        plain = CharacterTextDataset(text, sequence_length=16, seed=42)
+        anchored = CharacterTextDataset(text, sequence_length=16, seed=42, anchor_fraction=0.25)
+        tokenizer = plain.tokenizer
+
+        seen = set()
+        for step in range(200):
+            batch = anchored.sample_batch("train", 16, step=step)
+            self.assertTrue(torch.equal(batch["inputs"][4:], plain.sample_batch("train", 16, step=step)["inputs"][4:]))
+            self.assertTrue(torch.equal(batch["inputs"][:, 1:], batch["targets"][:, :-1]))
+            for row in batch["inputs"][:4].tolist():
+                window = tokenizer.decode(row)
+                self.assertTrue(window.startswith("Absatz"), window)
+                seen.add(train_text.index(window))
+        self.assertEqual(seen, paragraph_starts)
+        for split in ("val", "test"):
+            self.assertTrue(
+                torch.equal(anchored.sample_batch(split, 16)["inputs"], plain.sample_batch(split, 16)["inputs"])
+            )
+
+    def test_zero_anchor_fraction_keeps_the_previous_batches(self):
+        dataset = CharacterTextDataset.from_path(None, sequence_length=16, seed=42)
+        data = dataset.split()["train"]
+        starts = np.random.default_rng(42 + 3 * 9973).integers(0, len(data) - 17 + 1, size=8)
+
+        inputs = dataset.sample_batch("train", 8, step=3)["inputs"]
+
+        self.assertTrue(torch.equal(inputs, torch.stack([data[start : start + 16] for start in starts])))
+
+    def test_anchor_fraction_outside_zero_to_one_is_rejected(self):
+        for fraction in (-0.25, 1.5, float("nan"), float("inf")):
+            with self.subTest(fraction=fraction), self.assertRaisesRegex(ValueError, "anchor_fraction"):
+                CharacterTextDataset("Absatz " * 40, sequence_length=16, anchor_fraction=fraction)
+        for fraction in (0.0, 1.0):
+            with self.subTest(fraction=fraction):
+                dataset = CharacterTextDataset("Absatz " * 40, sequence_length=16, anchor_fraction=fraction)
+                self.assertEqual(tuple(dataset.sample_batch("train", 8)["inputs"].shape), (8, 16))
+
+    def test_anchoring_without_paragraph_starts_keeps_the_uniform_windows(self):
+        text = "\n  Absatz ist eingerueckt und endet.\n" * 20
+        plain = CharacterTextDataset(text, sequence_length=16, seed=42)
+        anchored = CharacterTextDataset(text, sequence_length=16, seed=42, anchor_fraction=0.5)
+
+        self.assertEqual(anchored.paragraph_starts(len(text)).size, 0)
+        self.assertTrue(
+            torch.equal(anchored.sample_batch("train", 8)["inputs"], plain.sample_batch("train", 8)["inputs"])
+        )
+
+    def test_only_the_cinderella_profile_enables_anchoring(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+
+        self.assertEqual(build_config(SimpleNamespace()).text_anchor_fraction, 0.0)
+        self.assertEqual(build_config(SimpleNamespace(config=str(profile))).text_anchor_fraction, 0.25)
+
+    def test_only_the_cinderella_profile_normalizes_the_local_force(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+
+        self.assertFalse(build_config(SimpleNamespace()).normalize_local_force)
+        self.assertTrue(build_config(SimpleNamespace(config=str(profile))).normalize_local_force)
+
+    def test_training_run_applies_the_profile_flags(self):
+        """Each flag must reach the run: same seed and data, but other trained weights."""
+
+        def trained_weights(*flags):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "corpus.txt").write_text(
+                    "".join(f"Absatz {index:02d} beginnt hier und endet.\n\n" for index in range(40)), encoding="utf-8"
+                )
+                settings = [
+                    "task: text",
+                    "embedding_dim: 16",
+                    "hidden_dim: 16",
+                    "gravity_dim: 4",
+                    "num_centers: 2",
+                    "local_window: 4",
+                    "epochs: 1",
+                    "batch_size: 4",
+                    "steps_per_epoch: 2",
+                    "val_steps: 1",
+                    "text_sequence_length: 16",
+                    f"text_path: {str(root / 'corpus.txt')!r}",
+                    f"output_root: {directory!r}",
+                    *flags,
+                ]
+                (root / "tiny.yaml").write_text("\n".join(settings), encoding="utf-8")
+                checkpoint = root / "tiny.pt"
+                argv = ["train.py", "--config", str(root / "tiny.yaml"), "--checkpoint-path", str(checkpoint)]
+                with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                    main()
+                state = torch.load(checkpoint, map_location="cpu", weights_only=True)["model_state"]
+            return torch.cat([value.flatten() for value in state.values()])
+
+        baseline = trained_weights()
+
+        self.assertTrue(torch.equal(trained_weights(), baseline))
+        for flag in ("text_anchor_fraction: 1.0", "normalize_local_force: true"):
+            with self.subTest(flag=flag):
+                self.assertFalse(torch.equal(trained_weights(flag), baseline))
 
 
 if __name__ == "__main__":

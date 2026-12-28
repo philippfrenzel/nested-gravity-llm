@@ -57,6 +57,59 @@ class ShapeTests(unittest.TestCase):
         self.assertGreater(dense_density.item(), uniform_density.item())
         self.assertGreater(dense_switch.item(), uniform_switch.item())
 
+    def test_center_value_checkpoint_format_is_unchanged(self):
+        kwargs = dict(vocab_size=16, embedding_dim=32, hidden_dim=32, gravity_dim=8, num_centers=4, local_window=4)
+        source = NestedGravitationalLM(**kwargs)
+        state = source.state_dict()
+        state["center_values"] = torch.ones(4, 32)
+        model = NestedGravitationalLM(**kwargs)
+
+        model.load_state_dict(state)
+        model.train()
+        model(torch.randint(0, 16, (3, 6)))
+
+        self.assertEqual(set(model.state_dict()), set(state))
+        self.assertEqual(tuple(model.center_values.shape), (4, 32))
+        self.assertFalse(torch.equal(model.center_values, torch.ones(4, 32)))
+
+    def test_normalized_local_force_ignores_the_neighbor_count(self):
+        model = NestedGravitationalLM(vocab_size=16, hidden_dim=2, normalize_local_force=True)
+
+        def force(neighbors):
+            gate = torch.full((1, neighbors), 0.5)
+            kernel = torch.full((1, neighbors), 4.0)
+            direction = torch.tensor([1.0, -1.0]).expand(1, neighbors, 2)
+            values = torch.tensor([2.0, 3.0]).expand(1, neighbors, 2)
+            return model._combine_local_force(gate, kernel, direction, values)
+
+        self.assertTrue(torch.allclose(force(1), torch.tensor([[1.0, -1.5]])))
+        self.assertTrue(torch.allclose(force(16), force(1)))
+
+    def test_forward_applies_the_local_force_normalization(self):
+        torch.manual_seed(0)
+        tokens = torch.randint(0, 16, (2, 12))
+        plain = NestedGravitationalLM(vocab_size=16, embedding_dim=32, hidden_dim=32, local_window=4).eval()
+        normalized = NestedGravitationalLM(
+            vocab_size=16, embedding_dim=32, hidden_dim=32, local_window=4, normalize_local_force=True
+        ).eval()
+        normalized.load_state_dict(plain.state_dict())
+
+        with torch.no_grad():
+            plain_logits, plain_metrics = plain(tokens, return_metrics=True)
+            normalized_logits, normalized_metrics = normalized(tokens, return_metrics=True)
+
+        self.assertFalse(torch.allclose(plain_logits, normalized_logits))
+        # Untrained positions lie close together, so the kernel weights sum to more than one.
+        self.assertLess(normalized_metrics["mean_local_force_norm"], plain_metrics["mean_local_force_norm"])
+
+    def test_local_force_normalization_is_off_by_default(self):
+        model = NestedGravitationalLM(vocab_size=16, hidden_dim=2)
+        ones = torch.ones(1, 3)
+
+        force = model._combine_local_force(ones, ones, torch.ones(1, 3, 2), torch.ones(1, 3, 2))
+
+        self.assertTrue(torch.equal(force, torch.full((1, 2), 3.0)))
+
 
 if __name__ == "__main__":
     unittest.main()

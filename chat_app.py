@@ -91,7 +91,7 @@ PAGE = """<!doctype html>
 
 class TextGenerator:
     def __init__(self, checkpoint_path: Path, temperature: float, max_new_tokens: int, top_k: int = 5) -> None:
-        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         if "config" not in checkpoint or "model_state" not in checkpoint:
             raise ValueError("Checkpoint must contain 'config' and 'model_state'.")
         self.config = ExperimentConfig(**checkpoint["config"])
