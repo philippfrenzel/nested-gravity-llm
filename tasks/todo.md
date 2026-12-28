@@ -19,9 +19,9 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
 
 ## Checkpoint A
 
-- [ ] Alle Tests bestehen.
-- [ ] Der Commit mit den Testfragen liegt vor dem ersten Lauf.
-- [ ] S1 läuft im Hintergrund auf dem Stand von Task 2.
+- [x] Alle Tests bestehen.
+- [x] Der Commit mit den Testfragen liegt vor dem ersten Lauf.
+- [x] S1 läuft im Hintergrund auf dem Stand von Task 2.
 
 ## Phase 2: Fragen und auswerten
 
@@ -40,9 +40,9 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
 
 ## Checkpoint B
 
-- [ ] Alle Tests bestehen.
-- [ ] Training, Chat und Auswertung funktionieren zusammen mit einem kurz trainierten Checkpoint.
-- [ ] Die Testfragen wurden noch keinem voll trainierten Modell gestellt.
+- [x] Alle Tests bestehen.
+- [x] Training, Chat und Auswertung funktionieren zusammen mit einem kurz trainierten Checkpoint.
+- [x] Die Testfragen wurden noch keinem voll trainierten Modell gestellt.
 
 ## Phase 3: Läufe und Nachweis
 
@@ -58,7 +58,7 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
   - Es gibt keinen vierten Lauf und keine Änderung an Daten oder Auswahlregel.
   - Prüfung: wie Task 5, für beide Läufe
   - Abhängigkeiten: Task 5
-- [ ] **Task 7: Einmaliger Test und README**
+- [x] **Task 7: Einmaliger Test und README**
   - `evaluate.py --split test` läuft einmal mit dem gewählten Checkpoint. Danach liefert ein neu gestarteter Chat über `/api/generate` für alle 14 Fragen dieselben Antworten.
   - Die README nennt Befehle, Umgebung, Parameterzahl, Schritte, Laufzeit, gewählte Epoche und alle Läufe. Sie zeigt alle 14 Fragen mit Referenz, unveränderter Ausgabe und Einzelurteil sowie beide Trefferquoten.
   - Ein verfehltes Ziel ist klar als verfehlt benannt. Unter `outputs/` ist nichts neu versioniert.
@@ -67,5 +67,5 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
 
 ## Checkpoint: Abschluss
 
-- [ ] Jedes der fünf Erfolgskriterien ist belegt oder als verfehlt dokumentiert.
+- [x] Jedes der fünf Erfolgskriterien ist belegt oder als verfehlt dokumentiert.
 - [ ] Ein Mensch hat die 14 Einzelurteile geprüft.

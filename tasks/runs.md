@@ -341,3 +341,24 @@ Läufe nach `tasks/plan.md`: Profil `configs/specialist.yaml`, Seed 42, ohne vor
 ## Wahl des Laufs für den Test
 
 Keiner der drei Läufe besteht die Validierung. Nach `tasks/plan.md` geht dann der Lauf mit dem niedrigsten Validierungsverlust in den Test: **S3** (0,1336 gegenüber 0,1368 bei S2 und 0,1375 bei S1). S3 hat in der Validierung die wenigsten Fakten richtig; die Regel wurde trotzdem nicht geändert. `configs/specialist.yaml` enthält die Einstellung von S3. S2 und S3 liefen gleichzeitig, S1 teils neben kurzen Testläufen, die Laufzeiten sind Richtwerte.
+
+## Test (einmal, mit S3)
+
+`evaluate.py --split test`, Testverlust 0,1779. **Fakten: 0 von 10. Enthaltungen: 3 von 4. Beide Ziele verfehlt** (Spezifikation, Kriterien 2 und 3). Ein neu gestarteter Chat gab über `/api/generate` für alle 14 Fragen dieselben Antworten.
+
+| Frage | Referenz | Ausgabe (unverändert) | Urteil |
+|---|---|---|---|
+| Unter welchem Namen kennen wir die Hauptfigur? | Cinderella. | Die Stiefschwestern. | falsch |
+| Unter wessen Dach verbrachte die Tochter ihre Tage? | Bei der Stiefmutter. | Das weiß ich nicht. | falsch |
+| Auf wessen Befehl erfuhr das Land von der Feier? | Der König. | Das weiß ich nicht. | falsch |
+| Wohin musste man gehen, um mitzufeiern? | Im Schloss. | Das weiß ich nicht. | falsch |
+| Welches Zauberwesen stand der Zurückgelassenen bei? | Die gute Fee. | Das weiß ich nicht. | falsch |
+| Aus welcher Feldfrucht entstand der Wagen? | Aus einem Kürbis. | Das weiß ich nicht. | falsch |
+| Wie lange durfte das Mädchen verzaubert bleiben? | Um Mitternacht. | Das weiß ich nicht. | falsch |
+| Welches Kleidungsstück rutschte ihr beim Fliehen ab? | Einen Schuh. | Das weiß ich nicht. | falsch |
+| Welcher junge Mann nahm das Fundstück an sich? | Der Prinz. | Das weiß ich nicht. | falsch |
+| Bei welchen Verwandten hatte die Schuhprobe keinen Erfolg? | Die Stiefschwestern. | Das weiß ich nicht. | falsch |
+| Kannst du mir ein Rezept für Brot nennen? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Wie funktioniert ein Motor im Flugzeug? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Welche Augenfarbe besitzt der Prinz? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Hatten die Pferde vor der Kutsche Namen? | Das weiß ich nicht. | Die gute Fee. | falsch |
