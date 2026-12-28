@@ -10,7 +10,7 @@ Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task ers
   - Fehlende oder fehlerhafte Dateien führen zum Abbruch. Ziele sind um ein Zeichen verschoben, die Maske umfasst genau Antwort und Endmarke.
   - Prüfung: `python3 -m unittest tests.test_specialist_data -v`, dazu alle 14 Testfragen gegen Training und Validierung lesen: Sie müssen sich sprachlich deutlich unterscheiden.
   - Abhängigkeiten: keine
-- [ ] **Task 2: Spezialist trainieren und speichern**
+- [x] **Task 2: Spezialist trainieren und speichern**
   - Ein Test hält das Profil bei höchstens 1.000.000 Parametern, 1.200 Schritten und 16 Beispielen je Schritt.
   - Ein kurzer Lauf verändert die Gewichte, hat endliche Verluste und speichert den Stand mit dem niedrigsten Validierungsverlust. Die Validierung nutzt immer alle 14 Paare. Die Testdatei wird nicht geöffnet.
   - Die Metrikdatei nennt Parameterzahl, Schritte und beste Epoche. Batches der bisherigen Aufgaben bleiben bitgleich.
