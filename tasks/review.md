@@ -1,33 +1,29 @@
 Verdict: Approve
-Commit: 5029d1e4e8c67569c658d8ff7b6fd5997851b40c
+Commit: 8cdb2fe604cac11c9b6f23ca4b32539c06ef286b
 
-# Five-Axis Code Review (Round 3) — Issue #3 (Cinderella sentence)
+# Five-Axis Code Review — Issue #5 (Specialist Question Answering)
 
-Reviewed ref: `5029d1e4e8c67569c658d8ff7b6fd5997851b40c` (clean working tree verified before running checks).
-Incremental scope: commits added since Round 2 (`22073f9f7406882323d5225bdc6b97b52d4ec6ca..HEAD`, specifically `9194923`, `f4fcfe9`, `cc41917`, `8fd72c2`).
-Base `REVIEW.md`: none on `main`.
-Triage route/focus (`tasks/triage.md`): `Route: feature`, `Risk: none`, `Review focus: correctness, performance`, `Build skills: incremental-implementation, test-driven-development, source-driven-development, doubt-driven-development`.
-Verification run: `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/tmp/ng-lib OMP_NUM_THREADS=1 python3 -m unittest discover -s tests -v` — 28/28 tests pass in 3.83s; zero tests deleted, skipped, or loosened (one security regression test added).
+Reviewed `main..HEAD` (`f52d312..8cdb2fe`, clean checkout) against `SPEC-specialist.md`, `tasks/plan.md`, and `tasks/triage.md` (`Route: feature`, `Risk: none`, `Review focus: correctness, performance`, `Build skills: incremental-implementation, test-driven-development, source-driven-development, doubt-driven-development`). No `REVIEW.md` exists on `main`.
 
-## Resolution of Previous Findings & Ship Blocker
+## Summary & Verification
 
-- **Round 2 (`tasks/review.md`):** Had zero Critical and zero Required findings (`Verdict: Approve`).
-- **Ship blocker (`chat_app.py` unsafe deserialization, fixed after `ship_gate` -> `[F] Fix blockers first`):**
-  - `chat_app.py:94` (`f4fcfe9`): Switched `torch.load(checkpoint_path, map_location="cpu", weights_only=True)`, matching `evaluate.py:24` and `visualize.py:43`. Verified compatible with `train.py:293` (checkpoints contain only tensors and plain Python primitives from `ExperimentConfig.to_dict()` and `history`).
-  - `tests/test_chat_app.py:20-28, 77-87` (`f4fcfe9`): Added `test_loading_a_tampered_checkpoint_does_not_run_its_code` using a `CodeOnLoad` pickle gadget that attempts `Path.touch(marker)`.
-    - **Independent mutation verification (isolated `git archive HEAD` copy):** Reverting `chat_app.py:94` to `weights_only=False` → **killed** (`AssertionError: True is not false : loading the checkpoint executed code from the file`).
-  - `tests/test_training.py:284` (`cc41917`): Added `weights_only=True` to the remaining test `torch.load` call; all 5 `torch.load` calls across the repository (`chat_app.py:94`, `evaluate.py:24`, `visualize.py:43`, `tests/test_chat_app.py:81`, `tests/test_training.py:284`) now explicitly pass `weights_only=True`.
-  - `requirements.txt:1` (`8fd72c2`): Raised minimum constraint to `torch>=2.6.0` to close CVE-2025-32434 (GHSA-53q9-r3pm-6pq6), compatible with `.devcontainer/devcontainer.json:5` and the tested PyTorch `2.16.0+cpu` environment.
+- **Tests:** `PYTHONPATH=/tmp/ng-lib OMP_NUM_THREADS=1 python3 -m unittest discover -s tests -v` — 58 tests OK in 17.96 s (28 pre-existing tests untouched, 30 new tests added; no deleted, skipped, or loosened tests).
+- **Boundaries & Build Skills:** `data/cinderella_expanded.txt`, `models/`, `requirements.txt`, and all existing test modules are untouched. Commits follow incremental slices (`0480a8d` -> `bd511ca` -> `b531693` -> `f054aea` -> `12ac807` -> run records -> `9dcdeb0`), with the 140 question-answer pairs committed before any training run (`0480a8d` before `bd511ca`). No tracked weights under `outputs/`. Saved checkpoints (`specialist_s1.pt`, `specialist_s2.pt`, `specialist_s3.pt`) and evaluation JSONs match `README.md` and `tasks/runs.md` to 4 decimals.
+- **Five-Axis Assessment:**
+  1. **Correctness (focus):** Encoding (`question <sep> answer <end>`), shifted targets, answer+end mask, strict split isolation (training never opens `test.jsonl`), chat/eval parity via `TextGenerator`, and existing-task preservation are solid and well tested.
+  2. **Readability:** Clean, concise modules and docstrings; clear error messages naming `path:line` on malformed JSONL.
+  3. **Architecture:** Shared `load_dataset` in `train.py` cleanly unifies `train.py`, `evaluate.py`, and `visualize.py`; `report.py` excludes `specialist` from copy diagnostics; `chat_app.py` isolates specialist mode cleanly behind `page_for` and `_answer`.
+  4. **Security:** `weights_only=True` preserved across loaders; browser UI renders completions via `textContent` (no XSS); static `SPECIALIST_TEXTS` replacement avoids HTML injection; prompt and generation lengths are bounded; `chat_app.py` binds to `127.0.0.1`. Pre-existing base observations (uncapped `Content-Length`, missing HTTP security headers, and `payload.get("prompt")` assuming a JSON object in `chat_app.py:213-216`) are unchanged from `main`.
+  5. **Performance (focus):** Dynamic per-batch padding keeps CPU sequence width around 73–79 instead of 256; parameter count (596,365) and budget (1,200 steps x 16) stay well inside Q5. Two minor inefficiencies are noted as Optional below.
 
-## Five-Axis Summary (Commits `9194923`, `f4fcfe9`, `cc41917`, `8fd72c2`)
+## Acknowledged Open Points (Accepted at Verification Gate)
 
-1. **Correctness (Review focus):**
-   - `chat_app.py:94` and `tests/test_training.py:284` load valid checkpoints cleanly under `weights_only=True` while blocking arbitrary pickle execution.
-   - `README.md` (`9194923`) accurately matches repository facts: corpus length (`13.351` UTF-8 characters in `data/cinderella_expanded.txt`), `configs/cinderella.yaml` budget/defaults/settings, R0–R3 metrics and verbatim R3 output from `tasks/runs.md`, default chat checkpoint path (`outputs/checkpoints/nested_gravity_text_char_best.pt`), and CLI flag availability in `train.py:20-35`. `SPEC.md:5,75` accurately reflects the approved status and unmet Criterion 2/3.
-2. **Readability:** Clear, minimal diffs; `CodeOnLoad` in `tests/test_chat_app.py:20-28` has a concise docstring explaining its role; documentation updates in `README.md` are well-structured and transparent about limitations.
-3. **Architecture:** Consistent `weights_only=True` usage across all checkpoint loaders; no unnecessary abstractions or cross-layer leakage.
-4. **Security:** Closes the High-severity CWE-502 deserialization vulnerability in `chat_app.py:94`, hardens `tests/test_training.py:284`, and pins `torch>=2.6.0` in `requirements.txt:1` against CVE-2025-32434. No secrets added.
-5. **Performance (Review focus):** No performance regressions introduced; `weights_only=True` adds no overhead, and full 28-test suite runs in 3.83s.
+Per human selection `[C] Continue - accept the open points, go to review` at `verify_gate`, the following open points from `tasks/verify.md` are acknowledged and not raised as Required:
+
+- **Success Criterion 2 missed:** 0 of 10 facts answered correctly on the single test run (`specialist_s3.pt`, target 8 of 10); all 3 budgeted runs (S1–S3) are used and the 14 test questions are now exposed.
+- **Success Criterion 3 missed:** 3 of 4 abstentions on test (target 4 of 4; „Hatten die Pferde vor der Kutsche Namen?“ answered „Die gute Fee.“), and S3 also answered „Das weiß ich nicht.“ on 9 of 10 answerable questions.
+- **Pending human judgement:** The 14 individual test judgements in `README.md` / `tasks/runs.md` have not yet been verified by a human (`tasks/todo.md`).
+- **Pre-existing base defects:** `train.py --config configs/default.yaml --task associative_recall` fails on `main` and `HEAD` with `vocab_size: 32` (needs `>= 64`); `visualize.py:58` emits `ResourceWarning: unclosed file` (line unchanged from `main`).
 
 ## Findings
 
@@ -41,17 +37,26 @@ None.
 
 ### Optional
 
-1. **`tests/test_chat_app.py:84-85`:** `with contextlib.suppress(pickle.UnpicklingError):` checks that the tampered checkpoint does not execute code, but would also pass if a future loader silently accepted the tampered file without raising. Consider switching to `with self.assertRaises(pickle.UnpicklingError):` (while keeping `self.assertFalse(marker.exists(), ...)`) to assert that tampered checkpoints are explicitly rejected as well as non-executing.
+1. **Optional (Performance): Redundant RNG and full-split permutation per sample in `SpecialistDataset.sample_batch`** — `data/specialist.py:128-131`
+   - Inside the per-item loop (`range(first, first + batch_size)`), `np.random.default_rng(self.seed + shuffle).permutation(len(pairs))` is recomputed `batch_size` (16) times per step even though all items in a batch share at most two `shuffle` values (usually one). Measured at ~1.85 s across 1,200 steps (1.5 ms/step vs ~650 ms/step for forward/backward), so it is negligible at 112 pairs, but scales as `O(batch_size * len(pairs))` if the dataset grows.
+   - **Fix:** Cache the permutation for the current `shuffle` index inside the loop (compute `np.random.default_rng(self.seed + shuffle).permutation(len(pairs))` only when `shuffle` changes).
 
-### Nits
+2. **Optional (Architecture / Performance): `evaluate.py` loads the specialist checkpoint, dataset, and model twice** — `evaluate.py:48-62`, `evaluate.py:25`
+   - `main()` calls `torch.load`, `load_dataset`, `make_model`, and `model.load_state_dict`, and then `evaluate_answers()` instantiates `TextGenerator(Path(checkpoint), **ANSWER_SETTINGS)` which performs the same checkpoint load, dataset validation, and model construction a second time.
+   - **Fix:** In the `config.task == "specialist"` branch, construct `TextGenerator(Path(checkpoint), **ANSWER_SETTINGS)` once and compute the split loss using `generator.model` (passing `text_dataset` for the requested `split`), keeping the single `TextGenerator` path while avoiding duplicate I/O and allocation.
 
-None.
+3. **Optional (Correctness): Missing `text_path` with `--task specialist` raises `TypeError` instead of a clear validation error** — `train.py:80-81`, `data/specialist.py:72`
+   - `config.py:65` defaults `text_path` to `None`. Running `train.py --task specialist` without `--config` or `--text-path` passes `None` into `Path(corpus_path)` (`data/specialist.py:72`), raising `TypeError: expected str, bytes or os.PathLike object, not NoneType` rather than the documented `FileNotFoundError`/`ValueError`.
+   - **Fix:** Guard `if not corpus_path: raise ValueError("text_path is required for the specialist task.")` in `train.py:load_dataset` or `SpecialistDataset.load`.
 
-## Acknowledged (accepted at `verify_gate`)
+4. **Optional (Correctness / Tests): Two validation/boundary branches lack direct negative tests** — `data/specialist.py:44-46`, `chat_app.py:191`
+   - `test_broken_rows_abort` (`tests/test_specialist_data.py:138-153`) does not cover an `unknown*` row with a non-empty `source` or an answer other than `UNKNOWN_ANSWER` (`data/specialist.py:44-46`).
+   - `tests/test_specialist_chat.py` tests truncation by `max_new_tokens` but does not cover the `self.config.max_sequence_length - len(token_ids)` cap (`chat_app.py:191`) when `max_new_tokens` exceeds remaining context.
+   - **Fix:** Add one subtest in `test_broken_rows_abort` for a malformed `unknown*` row and one unit test in `SpecialistChatTests` with a tight `max_sequence_length`.
 
-The human selected `[C] Continue - accept the open points, go to review` at `verify_gate`; the following open points from `tasks/verify.md` and `tasks/fix-rounds.md` are recorded as acknowledged rather than Required:
+### Nit
 
-- **Spec Criterion 2 (readable Cinderella sentence):** None of the four planned runs (R0–R3) produced a sentence terminator or a readable sentence under the `val_loss`-selected checkpoint within 20 epochs; re-verification on `06c144b` confirmed bit-identical weights and output, and Checkpoint C requires a human decision before further runs or corpus/selection changes.
-- **Spec Criterion 3 & Task 7 (`README.md`):** `README.md` honestly documents the runs and failure, but evidence of a readable sentence requires a passing run.
-- **Human sentence confirmation:** Pending a passing run.
-- **Non-blocker ship recommendations (`tasks/fix-rounds.md`):** The non-blocker recommendations from the previous ship decision were intentionally deferred (out of scope for the ship-blocker fix round and already outside the incremental diff since Round 2).
+1. **Nit (Readability):** `train.py:202` — `train_or_eval_epoch` still annotates `text_dataset: CharacterTextDataset | None = None`, whereas `get_batch` (`train.py:92`) was updated to `CharacterTextDataset | SpecialistDataset | None = None`. Update line 202 to match.
+2. **Nit (Security / Docs):** `README.md:60-62` — The untrusted-checkpoint warning states that `chat_app.py` reads `text_path` from the checkpoint; with specialist checkpoints it now also reads `specialist_data_dir` (`chat_app.py:120-122`). Mention `specialist_data_dir` alongside `text_path`.
+3. **Nit (Performance):** `chat_app.py:182-187` — `_answer` computes `set(question) - set(self.tokenizer.vocab)` before checking `len(question) > longest`. Checking the length limit first avoids scanning oversized input strings before rejecting them.
+4. **Nit (Architecture):** `report.py:47-60` — `parse_experiment_name` matches `copy`, `associative_recall`, `brackets`, and `text`, but not `(.+)_(specialist)_qa$`. `load_results` overrides `model`/`task` from `summary["config"]`, so current runs work, but adding the `specialist_qa` regex keeps the fallback parser consistent with `train.py:experiment_name`.
