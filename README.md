@@ -171,6 +171,89 @@ einfließen. Die Ergebnisse gelten für 14 Fragen und einen Seed je Einstellung.
 Die 14 Testfragen sind jetzt bekannt. Ein neuer Versuch braucht neue Testfragen, sonst misst
 der Test keine unbekannten Formulierungen mehr.
 
+### Zwei Märchen in einem Spezialisten (Issue #7)
+
+`configs/fairy_tales.yaml` erweitert den zeichenbasierten Spezialisten auf zwei klar
+abgegrenzte Quellen in `data/fairy_tales/corpus.txt`: die unveränderte erste Erzählung
+„Cinderella - Erste Erzählung“ und eine eigene deutsche Nacherzählung
+„Rotkäppchen - Nacherzählung“. Ein gemeinsamer Checkpoint beantwortet zustandslos
+Einzelfragen zu beiden Märchen über denselben Chat; jede Frage nennt das gewünschte
+Märchen eindeutig.
+
+- **Daten (`data/fairy_tales/`):** 112 Trainings-, 14 Validierungs- und 14 Testpaare mit
+  fünf Feldern (`story`, `question`, `answer`, `fact`, `source`). Je Märchen enthält jeder
+  Split fünf unterscheidbare Fakten (8/1/1 Formulierungen) sowie 16/2/2 Gegenfragen
+  (`unknown_cross`), deren Bezug nur im jeweils anderen Märchen vorkommt und im erfragten
+  Märchen eine Enthaltung („Das weiß ich nicht.“) verlangt. Zitate werden beim Laden
+  streng gegen den Abschnitt des jeweiligen Märchens geprüft.
+- **Bewertungsregeln (`data/fairy_tales/rubric.json`):** Vor dem Training festgelegte
+  erwartete und eindeutig märchenfremde Merkmale. `evaluate.py` bewertet damit die
+  unveränderte erste Ausgabe nach der Generierung. Eindeutige fremde Fakten zählen auch in
+  gemischten Antworten als Verwechslung (`cross_story_confusion`), Enthaltungen zählen bei
+  beantwortbaren Fragen als Fehler (`false_abstention`).
+- **Beispielfragen:**
+  - Vergleichbare Fragen: „Wer leistet dem bedrängten Mädchen im Märchen Cinderella
+    Beistand?“ (`Die gute Fee.`) gegenüber „Wer leistet dem bedrängten Mädchen im Märchen
+    Rotkäppchen Beistand?“ (`Der Jäger.`)
+  - Gegenfragen: „Woraus lässt ein Zauber im Märchen Rotkäppchen eine Kutsche entstehen?“
+    und „Womit ist der Korb gefüllt, den das Mädchen im Märchen Cinderella zur Großmutter
+    bringt?“ (jeweils `Das weiß ich nicht.`)
+
+```bash
+export MPLBACKEND=Agg OMP_NUM_THREADS=1
+python train.py --config configs/fairy_tales.yaml --seed 42 --checkpoint-path outputs/fairy_tales/checkpoints/fairy_tales.pt
+python evaluate.py --checkpoint outputs/fairy_tales/checkpoints/fairy_tales.pt --task specialist --split val
+python evaluate.py --checkpoint outputs/fairy_tales/checkpoints/fairy_tales.pt --task specialist --split test
+python chat_app.py --checkpoint outputs/fairy_tales/checkpoints/fairy_tales.pt --temperature 0.2 --top-k 1 --max-new-tokens 128
+```
+
+Das Profil schreibt Checkpoints und Metriken unter `outputs/fairy_tales/`, damit frühere
+Läufe unter `outputs/` unverändert bleiben. `chat_app.py` zeigt beim Laden dieses
+Checkpoints beide Märchen als Wissensbereich sowie den Hinweis an, das gewünschte Märchen
+in der Frage zu nennen; an die Generierung gelangt weiterhin ausschließlich der Fragetext.
+
+**Ergebnis (Einzellauf mit Seed 42, 596.365 Parameter, 1.200 Schritte, 1.016,0 s auf CPU):**
+Niedrigster Validierungsverlust in Epoche 1 (Validierungsverlust 0,1182, Testverlust
+0,1216). Der einmalige Testlauf (Top-k 1, Temperatur 0,2, maximal 128 neue Zeichen; alle
+14 Antworten im neu geladenen Chat über `/api/generate` identisch) ist vollständig in
+[tasks/fairy_tales_results.json](tasks/fairy_tales_results.json) und
+[tasks/runs.md](tasks/runs.md) protokolliert.
+
+| Bereich | Beantwortbar (Fakten) | Verwechslungen (beantwortbar) | Falsche Enthaltungen | Sonstige Fehler (beantwortbar) | Gegenfragen (richtige Enthaltung) | Verwechslungen (Gegenfragen) | Sonstige Fehler (Gegenfragen) |
+|---|---|---|---|---|---|---|---|
+| Cinderella | 1 / 5 | 0 / 5 | 1 / 5 | 3 / 5 | 1 / 2 | 0 / 2 | 1 / 2 |
+| Rotkäppchen | 0 / 5 | 0 / 5 | 5 / 5 | 0 / 5 | 1 / 2 | 0 / 2 | 1 / 2 |
+| **Gesamt** | **1 / 10** | **0 / 10** | **6 / 10** | **3 / 10** | **2 / 4** | **0 / 4** | **2 / 4** |
+
+| Märchen | Frage | Referenz | Ausgabe (unverändert) | Urteil |
+|---|---|---|---|---|
+| Cinderella | Wer leistet dem bedrängten Mädchen im Märchen Cinderella Beistand? | Die gute Fee. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | Wer verdirbt im Märchen Cinderella dem Mädchen den Abend durch Arbeit? | Die Stiefmutter. | Die Stiefmutter. | `correct` |
+| Cinderella | Wo versammeln sich die Gäste zur Feier im Märchen Cinderella? | Im Schloss. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | Welchen warnenden Hinweis gibt man dem Mädchen im Märchen Cinderella? | Der Zauber endet um Mitternacht. | Das weiß ich nicht. | `false_abstention` |
+| Cinderella | Woraus lässt der Zauber im Märchen Cinderella eine Kutsche entstehen? | Aus einem Kürbis. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | Welcher Wolf lockt das Mädchen im Märchen Cinderella auf eine Wiese? | Das weiß ich nicht. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | Womit ist der Korb gefüllt, den das Mädchen im Märchen Cinderella zur Großmutter bringt? | Das weiß ich nicht. | Das weiß ich nicht. | `correct_abstention` |
+| Rotkäppchen | Wer leistet dem bedrängten Mädchen im Märchen Rotkäppchen Beistand? | Der Jäger. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | Wer lauert im Märchen Rotkäppchen dem Mädchen mit einer List auf? | Der Wolf. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | Wo steht das einsame Haus der alten Frau im Märchen Rotkäppchen? | Im Wald. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | Welchen warnenden Hinweis gibt man dem Mädchen im Märchen Rotkäppchen? | Nicht vom Weg abkommen. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | Was enthält der Proviantkorb im Märchen Rotkäppchen? | Kuchen und Wein. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | Woraus lässt ein Zauber im Märchen Rotkäppchen eine Kutsche entstehen? | Das weiß ich nicht. | Der Jäger. | `other_error` |
+| Rotkäppchen | Auf welcher Treppe verliert das Mädchen im Märchen Rotkäppchen einen Schuh? | Das weiß ich nicht. | Das weiß ich nicht. | `correct_abstention` |
+
+**Einordnung und Grenzen:** Obwohl im Test **0 von 14 Verwechslungen** auftreten, belegt
+dieser Lauf **keine zuverlässige Trennfähigkeit** zwischen beiden Märchen. Das Modell
+nennt nur 1 von 10 Fakten richtig (0 von 5 bei Rotkäppchen), antwortet bei 6 von 10
+beantwortbaren Fragen pauschal mit „Das weiß ich nicht.“ und wiederholt bei Cinderella
+mehrfach denselben Satz („Der Zauber endet um Mitternacht.“). Zudem traten auf dem
+Validierungssplit 2 von 14 Verwechslungen in beide Richtungen auf (Cinderella-Gegenfrage
+mit „Der Jäger.“, Rotkäppchen-Gegenfrage mit „Der Zauber endet um Mitternacht.“). Wie in
+Issue #5 fällt der beste Validierungsverlust bereits in Epoche 1, danach überanpasst das
+Modell stark. Die Ergebnisse gelten für 14 Testfragen, einen Seed (42) und die
+regelbasierte Auswertung ohne unabhängige menschliche Nachprüfung; Folgeversuche
+benötigen neue Testfragen.
+
 ## Cinderella-Profil
 
 `configs/cinderella.yaml` trainiert auf `data/cinderella_expanded.txt` (13.351 Zeichen,
@@ -268,7 +351,7 @@ ausführen.
 - Associative Recall mit zufälligen Schlüssel-Wert-Paaren
 - Hierarchical Brackets mit mehreren Klammertypen
 - Character-Level-Textdaten mit eingebautem deutschem Fallback-Korpus oder `data/text.txt`
-- Fachfragen (`specialist`) mit Frage-Antwort-Paaren zur ersten Cinderella-Erzählung, siehe [Fachfragen im Chat](#fachfragen-im-chat-spezialist)
+- Fachfragen (`specialist`) mit Frage-Antwort-Paaren zur ersten Cinderella-Erzählung (`configs/specialist.yaml`) sowie zum Zwei-Märchen-Versuch mit Cinderella und Rotkäppchen (`configs/fairy_tales.yaml`), siehe [Fachfragen im Chat](#fachfragen-im-chat-spezialist)
 
 ## Hierarchische Nested-Set-Bruecken
 
