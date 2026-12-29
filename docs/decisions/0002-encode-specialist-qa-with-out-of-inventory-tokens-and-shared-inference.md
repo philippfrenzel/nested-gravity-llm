@@ -1,7 +1,7 @@
 # ADR-0002: Encode specialist QA with out-of-inventory tokens and shared chat inference
 
 ## Status
-Proposed
+Accepted
 
 ## Date
 2026-12-29
@@ -40,7 +40,7 @@ In `main`:
 - **Rejected:** `SPEC-specialist.md` explicitly mandates that `evaluate.py` and `chat_app.py` share the same encoding and generation path.
 
 ## Consequences
-- **Strict split & checkpoint contracts:** Specialist checkpoints are tied to `"vocab"` and `specialist_data_dir` (`config.py`); changing `data/cinderella_expanded.txt` or `data/specialist/train.jsonl` invalidates existing specialist checkpoints on load in `chat_app.py`. Existing `text` and synthetic checkpoints remain unaffected.
+- **Strict split & checkpoint contracts:** Specialist checkpoints are tied to `"vocab"` and `specialist_data_dir` (`config.py`); changing `data/cinderella_expanded.txt` or `data/specialist/train.jsonl` in a way that changes the character inventory makes `chat_app.py` refuse existing specialist checkpoints on load. Existing `text` and synthetic checkpoints remain unaffected.
 - **Input constraints in chat:** Questions longer than 128 characters (`max_sequence_length // 2`) or containing characters absent from `corpus + train.jsonl` (such as `!`, `Ä`, `Ö`, or digits) are rejected with HTTP 400 rather than substituted or truncated (`chat_app.py`).
 - **Padding interaction with `center_values`:** Because `models/nested_gravity.py` was left unchanged, right-padding tokens (`end_id`) in variable-length specialist batches still contribute to `center_values` updates during training (`README.md` notes whether this harms answer quality remains open).
 - **Duplicate load in `evaluate.py`:** Delegating to `TextGenerator(Path(checkpoint), ...)` while also loading the model in `evaluate.py:main` loads the specialist checkpoint and dataset twice during evaluation (noted as an optional optimization in `tasks/review.md`).

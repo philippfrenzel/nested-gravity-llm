@@ -1,7 +1,7 @@
 # ADR-0001: Train character-level nested_gravity from scratch for specialist QA
 
 ## Status
-Proposed
+Accepted
 
 ## Date
 2026-12-29
@@ -38,6 +38,6 @@ Train the existing character-level `NestedGravitationalLM` from scratch (`seed=4
 ## Consequences
 - **Zero new dependencies and intact model/baselines:** `requirements.txt`, `models/nested_gravity.py`, `configs/cinderella.yaml`, and synthetic task behavior remain unchanged.
 - **Low parameter & CPU footprint:** `configs/specialist.yaml` uses 596,365 parameters and completes 1,200 steps in ~748–788 s on CPU (`OMP_NUM_THREADS=1`).
-- **Missed quality target in V1 (lasting experimental outcome):** Without subword priors and under lowest-validation-loss checkpoint selection (`best_epoch` 1 or 2 across S1–S3 while training loss fell to `0.0001`), none of S1–S3 passed validation (3/10, 3/10, 2/10 facts). Selecting S3 by lowest validation loss (`0.1336`) resulted in **0 of 10 facts** and **3 of 4 abstentions** on the single test run (`tasks/runs.md`, `README.md`).
+- **Missed quality target in V1 (lasting experimental outcome):** Without subword priors and under lowest-validation-loss checkpoint selection (`best_epoch` 1 or 2 across S1–S3 while training loss fell to `0.0001`–`0.0002`), none of S1–S3 passed validation (3/10, 3/10, 2/10 facts). Selecting S3 by lowest validation loss (`0.1336`) resulted in **0 of 10 facts** and **3 of 4 abstentions** on the single test run (`tasks/runs.md`, `README.md`).
 - **Test split exposed and budget consumed:** All 3 budgeted runs (S1–S3) are used and the 14 test questions in `data/specialist/test.jsonl` have been evaluated once; improving answer quality requires re-opening Q2 (pretrained model), Q5 (larger budget), the checkpoint-selection rule, or the training corpus (`SPEC-specialist.md` "Ask first" boundaries).
 - **Assumption:** Inferred from `tasks/plan.md` and `SPEC-specialist.md` that keeping `nested_gravity` unmodified and isolating `specialist` from `text` was prioritized over modifying the model architecture (such as masking padding tokens out of `center_values` EMA updates, noted as an open question in `README.md`).

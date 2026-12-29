@@ -2,7 +2,7 @@ Source issue: #5 Small Language Model
 
 # Delta zu SPEC.md — Fachfragen im lokalen Chat V1
 
-Status: Zur Freigabe. Die Regeln aus [SPEC.md](SPEC.md) gelten weiter, soweit hier keine Abweichung für das neue Profil beschrieben ist.
+Status: Freigegeben und umgesetzt, Qualitätsziel verfehlt. Die Kriterien 1, 4 und 5 sind erfüllt. Kriterium 2 (0 von 10 Fakten) und Kriterium 3 (3 von 4 Enthaltungen) sind im Test verfehlt. Ergebnisse stehen in der [README.md](README.md#fachfragen-im-chat-spezialist), die Entscheidungen in [docs/decisions/](docs/decisions/). Die Regeln aus [SPEC.md](SPEC.md) gelten weiter, soweit hier keine Abweichung für das neue Profil beschrieben ist.
 
 ## Assumptions
 
@@ -28,7 +28,7 @@ Der neue Datensatz enthält mehrere natürliche Fragevarianten pro Fakt sowie Be
 
 ## Commands
 
-Geplante Befehle ab Projektstamm in der bisherigen Python-3.12-Umgebung. Für den Nachweis einen unbenutzten Checkpoint-Pfad wählen.
+Befehle ab Projektstamm in der bisherigen Python-3.12-Umgebung. Für den Nachweis einen unbenutzten Checkpoint-Pfad wählen.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -70,4 +70,4 @@ Mit `unittest` unter `tests/` Datentrennung, fehlende Dateien, Budget, kausale Z
 
 ## Open Questions
 
-Zur Freigabe stehen Fachgebiet, Modellwahl, Qualitätsziel, Wissensgrenze und Ressourcenbudget in [tasks/questions.md](tasks/questions.md). Issue #5 nennt keine abhängigen Issues.
+Q1 bis Q5 wurden mit den Standardantworten (jeweils A) freigegeben, siehe Assumptions. Offen ist, ob ein neuer Versuch ein größeres Budget, eine andere Auswahlregel, andere Daten oder ein vortrainiertes Modell nutzen darf. Er bräuchte neue Testfragen. Die 14 Einzelurteile des Tests hat noch kein Mensch geprüft. Issue #5 nennt keine abhängigen Issues.
