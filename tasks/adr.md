@@ -1,25 +1,24 @@
-ADR: not needed
+ADR: needed
 
 ## Evaluated Scope
 
-- Base branch: `main` (`209a20f`)
-- Diff inspected: `git diff main...HEAD` (`chat_app.py`, `config.py`, `configs/cinderella.yaml`, `data/text_data.py`, `models/nested_gravity.py`, `requirements.txt`, `train.py`, `tests/test_causality.py`, `tests/test_chat_app.py`, `tests/test_shapes.py`, `tests/test_training.py`, `README.md`, `SPEC.md`, `tasks/*`)
-- Planning & context files inspected: `SPEC.md`, `tasks/plan.md`, `tasks/triage.md`, `tasks/questions.md`, `tasks/runs.md`, `tasks/fix-rounds.md`, `tasks/review.md`, `tasks/ship/security-auditor.md`
-- Existing ADRs: none (`docs/` and `.adr-dir` do not exist on `main` or `HEAD`).
+- Base branch: `main` (`f52d312`)
+- Diff inspected: `git diff main...HEAD` (`SPEC-specialist.md`, `config.py`, `configs/specialist.yaml`, `data/specialist.py`, `data/specialist/{train,val,test}.jsonl`, `train.py`, `chat_app.py`, `evaluate.py`, `visualize.py`, `report.py`, `README.md`, `tests/test_specialist_*.py`, `tasks/*`)
+- Planning & context files inspected: `SPEC.md`, `SPEC-specialist.md`, `tasks/plan.md`, `tasks/triage.md`, `tasks/questions.md`, `tasks/runs.md`, `tasks/review.md`
+- Existing ADRs: none on `main` (`docs/` and `.adr-dir` did not exist; `main:tasks/adr.md` recorded `ADR: not needed` for Issue #3).
 
 ## Criteria Assessment
 
-None of the eight ADR criteria applies:
-
-1. **Dependencies:** No new runtime framework, library, service, or external API was added, nor was any replaced. `requirements.txt` adds a minimum version floor `torch>=2.6.0` within the existing PyTorch 2.x major version to address CVE-2025-32434; `data/text_data.py` uses Python stdlib `re`.
-2. **Data:** No new data store, schema migration, or export/file format was introduced. `NestedGravitationalLM` preserves the `center_values` buffer name and shape `(num_centers, hidden_dim)` in `state_dict` (`models/nested_gravity.py`), so existing checkpoints remain loadable without migration. `data/cinderella_expanded.txt` is unchanged.
-3. **Interfaces:** No new or breaking HTTP API, CLI flag, event, or configuration format was introduced (`chat_app.py` endpoints and CLI flags in `chat_app.py` and `train.py` are unchanged; `config.py` still uses the flat `key: value` format). The two new `ExperimentConfig` fields (`text_anchor_fraction: float = 0.0`, `normalize_local_force: bool = False`) default to no-op/off values, preserving existing configs and model behavior. Switching `torch.load` in `chat_app.py` to `weights_only=True` matches `evaluate.py` and `visualize.py` for valid checkpoints produced by `train.py`.
-4. **Security and privacy:** No authentication, authorization, secret-handling, or personal-data rules were added or changed. Hardening `chat_app.py` and `tests/test_training.py` to pass `weights_only=True` to `torch.load` (aligned with `evaluate.py` and `visualize.py`) and requiring `torch>=2.6.0` in `requirements.txt` fixes an unsafe pickle deserialization bug inside the existing checkpoint-loading pattern.
-5. **Infrastructure and operations:** No hosting, deployment, environment, CI/CD, monitoring, or scaling changes were made (`.devcontainer`, `.gitignore`, and `outputs/` tracking are unchanged).
-6. **Structure:** No new module boundaries, architectural patterns, caching, concurrency, or error-handling strategies for other parts to follow were introduced. Keeping per-sequence `center_values` during `NestedGravitationalLM.forward` with batch-mean write-back (`models/nested_gravity.py`) fixes batch-row cross-talk inside the existing model so batched training matches single-sequence chat inference.
-7. **Deviation:** No existing ADR or documented convention is superseded (defaults `text_anchor_fraction: 0.0` and `normalize_local_force: false` match the checkpoint-compatibility convention noted for `use_nested_bridges: false` in `README.md`, and `weights_only=True` matches `evaluate.py` and `visualize.py`).
-8. **Trade-off:** All behavioral changes (`epochs: 20` and `learning_rate: 0.003` in `configs/cinderella.yaml`, `text_anchor_fraction: 0.25` in `data/text_data.py`, `normalize_local_force: true` in `models/nested_gravity.py`, per-sequence `center_values` inside `NestedGravitationalLM`, `weights_only=True` in `chat_app.py`, and `torch>=2.6.0` in `requirements.txt`) are localized, backwards-compatible, and reversible without data migration or re-opening an architectural boundary.
+1. **Dependencies:** Does not apply — `requirements.txt` is unchanged; no new runtime library, framework, service, or external API was added.
+2. **Data:** Applies — `data/specialist/{train,val,test}.jsonl` and `data/specialist.py` introduce a new 4-field JSONL dataset format (`question`, `answer`, `fact`, `source`), canonical abstention encoding (`"Das weiß ich nicht."` with empty `source`), fail-fast validation without fallback, `evaluate.py` specialist JSON output (`answers` array), and specialist checkpoints storing `"vocab"` (`train.py`, verified by `chat_app.py`).
+3. **Interfaces:** Applies (minor/additive) — `train.py` and `evaluate.py` add `--task specialist`, `config.py` adds `specialist_data_dir`, `configs/specialist.yaml` defines the specialist profile, and `chat_app.py` switches to stateless single-question mode with new validation errors (128-char limit, unsupported characters) when loading a specialist checkpoint carrying `"vocab"`.
+4. **Security and privacy:** Does not apply — no authentication, authorization, secret-handling, or personal-data rules were added or changed (`weights_only=True` was already in place).
+5. **Infrastructure and operations:** Does not apply — no hosting, deployment, environment, CI/CD, monitoring, or scaling changes were made.
+6. **Structure:** Applies — `data/specialist.py` (`SpecialistDataset`) and `train.py` (`load_dataset`) establish a new task/dataset module boundary and architectural pattern: out-of-inventory virtual tokens (`separator_id`, `end_id`), answer-only `target_mask`, strict split isolation (`train`-only inventory, test split never opened during training), fail-fast data loading, and unifying `evaluate.py` answer generation through `chat_app.TextGenerator`.
+7. **Deviation:** Does not apply — no existing ADR exists to supersede; `SPEC-specialist.md` is an explicit delta profile alongside `SPEC.md` that leaves `text` and synthetic tasks intact.
+8. **Trade-off:** Applies — `tasks/questions.md`, `SPEC-specialist.md`, and `tasks/plan.md` chose training character-level `nested_gravity` from scratch on 112/14/14 derived QA pairs within <=1M parameters and 1,200 CPU steps (Q2-A, Q5-A) over fine-tuning or prompting a pretrained small LLM (Q2-B/C) or raising the budget (Q5-B), and chose lowest-validation-loss checkpoint selection with a single-use test split; this avoided external weights/dependencies but produced 0/10 test facts and 3/4 test abstentions (`tasks/runs.md`, `README.md`), consuming the 3-run budget and exposing the test split.
 
 ## Written ADRs
 
-None.
+- [docs/decisions/0001-train-character-level-nested-gravity-from-scratch-for-specialist-qa.md](docs/decisions/0001-train-character-level-nested-gravity-from-scratch-for-specialist-qa.md) (`Status: Proposed`, Refs #5)
+- [docs/decisions/0002-encode-specialist-qa-with-out-of-inventory-tokens-and-shared-inference.md](docs/decisions/0002-encode-specialist-qa-with-out-of-inventory-tokens-and-shared-inference.md) (`Status: Proposed`, Refs #5)

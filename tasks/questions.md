@@ -1,26 +1,42 @@
-### Q1 — Trainingsbudget
-Question: Was zählt für die Grenze von 20 Iterationen auf dem Cinderella-Trainingssatz?
-Why it matters: Die Zählweise bestimmt, wie viele Gewichtsupdates und Vergleichsläufe möglich sind.
+### Q1 — Wissensbereich
+Question: Welchen Wissensbereich soll das Modell in V1 abdecken?
+Why it matters: Die Quelle bestimmt die erlaubten Fakten, die Trainingsbeispiele und die richtigen Antworten.
 Options:
-- A) Bis zu 20 Epochen pro Trainingslauf mit jeweils 60 Mini-Batches wie im bisherigen Profil.
-- B) Insgesamt bis zu 20 Epochen über alle neuen Cinderella-Läufe zusammen.
-- C) Insgesamt bis zu 20 einzelne Optimierungsschritte auf Mini-Batches.
-- D) Bis zu 20 Verbesserungsrunden mit je einem Trainingslauf von bis zu 40 Epochen wie bisher.
-Default: A — Der Nachweislauf umfasst maximal 1.200 Optimierungsschritte.
+- A) Figuren und Handlung der ersten Erzählung aus data/cinderella_expanded.txt auf Deutsch.
+- B) Bedienung dieses Projekts anhand der deutschen README zum Stand der Freigabe.
+- C) Ein eigenes Fachgebiet mit einem vor Trainingsbeginn bereitzustellenden Referenztext.
+Default: A — Die erste Erzählung liefert eine klar abgegrenzte Quelle ohne Widersprüche zwischen Varianten.
 
-### Q2 — Lesbarer Märchensatz
-Question: Welche Ausgabe soll nach dem festen Anfang „Es war einmal“ als Erfolg gelten?
-Why it matters: Ein exakter Textvergleich prüft Wiedergabe, eine menschliche Bewertung lässt auch sinnvolle Varianten zu.
+### Q2 — Modell und Spezialisierung
+Question: Wie soll das kleine Sprachmodell seine Spezialisierung erwerben?
+Why it matters: Eigenes Training prüft die Projektarchitektur, während ein vortrainiertes Modell zusätzliche Gewichte, Lizenzprüfung und möglicherweise neue Bibliotheken erfordert.
 Options:
-- A) Der erste vervollständigte Satz ist verständliches, grammatisch korrektes Deutsch mit erkennbarem Cinderella-Bezug. Wörtliche Wiedergabe ist erlaubt.
-- B) Der erste Satz entspricht exakt „Es war einmal ein junges Mädchen namens Cinderella.“
-- C) Der erste Satz ist verständlich, grammatisch korrekt und passt zu Cinderella, kommt aber so nicht im Korpus vor.
-Default: A — Ein Mensch beurteilt den ersten vervollständigten Satz einschließlich des vorgegebenen Anfangs.
+- A) Das vorhandene zeichenbasierte nested_gravity mit neu erstellten Frage-Antwort-Beispielen lokal von Grund auf trainieren.
+- B) Ein kleines vortrainiertes Sprachmodell mit Frage-Antwort-Beispielen lokal feinabstimmen.
+- C) Ein kleines vortrainiertes Sprachmodell lokal mit dem Referenztext im Eingabekontext verwenden, ohne Training.
+Default: A — Das Projektmodell lernt aus einem separaten, aus der Quelle abgeleiteten Datensatz.
 
-### Q3 — Trainierte Gewichte
-Question: Wie sollen die trainierten Cinderella-Gewichte bereitgestellt werden?
-Why it matters: Ohne mitgelieferten Checkpoint ist vor der ersten Nutzung lokales Training erforderlich.
+### Q3 — Qualitätsziel
+Question: Welcher Nachweis genügt für fachlich richtige Antworten auf zehn bisher ungesehene deutsche Fragen?
+Why it matters: Das Wiedererkennen bekannter Fakten in neuen Formulierungen ist einfacher als das Verknüpfen mehrerer Fakten.
 Options:
-- A) Trainingsrezept und Beispielausgabe im Repository dokumentieren, Gewichte lokal erzeugen.
-- B) Den geprüften Checkpoint zusätzlich im Repository versionieren und für den Chat verfügbar machen.
-Default: A — Die bestehende Git-Ausnahme für Checkpoints bleibt erhalten.
+- A) Mindestens acht richtige Kurzantworten auf Umformulierungen zu zehn trainierten Fakten.
+- B) Zehn richtige Kurzantworten auf Umformulierungen zu zehn trainierten Fakten.
+- C) Mindestens acht richtige Antworten, darunter alle drei Fragen, die je zwei Fakten neu verknüpfen.
+Default: A — Eine eindeutige kurze Antwort genügt auch ohne vollständigen Satz.
+
+### Q4 — Wissensgrenze
+Question: Wie soll der Chat mit Fragen umgehen, die die Quelle nicht beantwortet?
+Why it matters: Eine verpflichtende Enthaltung erfordert eigene Trainingsbeispiele und eine zusätzliche Prüfung auf erfundene Angaben.
+Options:
+- A) Bei fehlender Grundlage ausdrücklich Unwissen angeben und dies an vier Grenzfällen nachweisen.
+- B) Den Geltungsbereich im Chat anzeigen und nur belegbare Fragen bewerten, ohne eine Enthaltung zu garantieren.
+Default: A — Alle vier Grenzfälle müssen ohne erfundene Sachangabe beantwortet werden.
+
+### Q5 — Größe und Rechenbudget
+Question: Welche Ressourcen soll der reproduzierbare Trainingsnachweis für das kleine Modell höchstens nutzen?
+Why it matters: Das bisherige Cinderella-Profil lieferte noch keinen lesbaren Satz. Das Budget begrenzt Modellkapazität und Lernzeit.
+Options:
+- A) Bis zu einer Million Modellparameter und 1200 Optimierungsschritte auf CPU bei maximal 16 Beispielen pro Schritt.
+- B) Bis zu zehn Millionen Modellparameter und 10000 Optimierungsschritte auf CPU bei maximal 16 Beispielen pro Schritt.
+Default: A — Der erste Nachweis orientiert sich am bisherigen Umfang von 20 mal 60 Trainingsschritten.

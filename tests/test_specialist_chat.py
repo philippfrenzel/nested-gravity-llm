@@ -1,0 +1,134 @@
+"""Tests for the question mode of the chat."""
+
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+import torch
+
+from chat_app import TextGenerator, make_handler
+from tests.specialist_support import train_tiny
+
+
+class SpecialistChatTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.root = Path(temporary.name)
+        cls.checkpoint = train_tiny(cls.root)
+
+    def generator(self, max_new_tokens=12):
+        return TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=max_new_tokens, top_k=1)
+
+    def force(self, generator, token_ids):
+        """Make the model emit `token_ids` one after another, recording its contexts."""
+        contexts = []
+        queue = list(token_ids)
+
+        def fake(context):
+            contexts.append(context[0].tolist())
+            logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+            logits[0, -1, queue.pop(0) if queue else 0] = 1.0
+            return logits
+
+        return mock.patch.object(generator, "model", fake), contexts
+
+    def test_answer_stops_at_the_end_mark_and_contains_only_the_answer(self):
+        generator = self.generator()
+        dataset = generator.dataset
+        answer = dataset.tokenizer.encode("Ja.")
+        patch, contexts = self.force(generator, answer + [dataset.end_id, *answer])
+
+        with patch:
+            completion = generator.generate("Wer?")
+
+        self.assertEqual(completion, "Ja.")
+        self.assertEqual(len(contexts), 4)
+        self.assertEqual(contexts[0], dataset.encode_question("Wer?"))
+
+    def test_answer_is_cut_after_the_maximum_number_of_new_characters(self):
+        generator = self.generator(max_new_tokens=3)
+        patch, _ = self.force(generator, generator.dataset.tokenizer.encode("abcdef"))
+
+        with patch:
+            self.assertEqual(generator.generate("Wer?"), "abc")
+
+    def test_internal_separator_is_never_part_of_the_answer(self):
+        generator = self.generator(max_new_tokens=5)
+
+        def only_separator(context):
+            logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+            logits[0, -1, generator.dataset.separator_id] = 100.0
+            logits[0, -1, generator.dataset.end_id] = 1.0
+            return logits
+
+        with mock.patch.object(generator, "model", only_separator):
+            self.assertEqual(generator.generate("Wer?"), "")
+
+    def test_each_question_is_answered_on_its_own(self):
+        generator = self.generator()
+        first = generator.generate("Wer fand den Schuh?")
+        generator.generate("Wo fand der Ball statt?")
+
+        self.assertEqual(generator.generate("Wer fand den Schuh?"), first)
+
+    def test_unknown_characters_and_long_questions_are_rejected(self):
+        generator = self.generator()
+
+        with self.assertRaisesRegex(ValueError, "Zeichen.*'§'"):
+            generator.generate("Wer § ?")
+        with self.assertRaisesRegex(ValueError, "zu lang"):
+            generator.generate("Wer " * 100)
+        with self.assertRaisesRegex(ValueError, "Frage"):
+            generator.generate("")
+
+    def test_changed_training_data_is_rejected(self):
+        payload = torch.load(self.checkpoint, map_location="cpu", weights_only=True)
+        payload["vocab"] = [*payload["vocab"][:-1], "§"]
+        changed = self.root / "changed.pt"
+        torch.save(payload, changed)
+
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            TextGenerator(changed, temperature=0.2, max_new_tokens=4)
+
+    def test_page_shows_question_mode_and_api_answers(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.generator()))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+
+        with urllib.request.urlopen(url + "/") as response:
+            page = response.read().decode("utf-8")
+        request = urllib.request.Request(url + "/api/generate", data=json.dumps({"prompt": "Wer?"}).encode())
+        with urllib.request.urlopen(request) as response:
+            answer = json.loads(response.read())
+
+        self.assertIn("Fragemodus", page)
+        self.assertIn("Cinderella - Erste Erzählung", page)
+        self.assertNotIn("Fortsetzung", page)
+        self.assertEqual(set(answer), {"completion"})
+        with self.assertRaises(urllib.error.HTTPError) as rejected:
+            bad = urllib.request.Request(url + "/api/generate", data=json.dumps({"prompt": "§"}).encode())
+            urllib.request.urlopen(bad)
+        self.addCleanup(rejected.exception.close)
+        self.assertEqual(rejected.exception.code, 400)
+
+
+class TextPageTests(unittest.TestCase):
+    def test_text_checkpoints_keep_the_previous_page(self):
+        from chat_app import PAGE, page_for
+
+        self.assertEqual(page_for("text"), PAGE)
+        self.assertIn("Zeichenbasierte Fortsetzung", PAGE)
+
+
+if __name__ == "__main__":
+    unittest.main()

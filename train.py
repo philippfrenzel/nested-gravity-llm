@@ -3,8 +3,9 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import time
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Iterable, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -12,6 +13,7 @@ from torch import nn
 from torch.optim import AdamW
 
 from config import build_config, save_json, set_seed
+from data.specialist import SpecialistDataset
 from data.synthetic import generate_associative_recall_batch, generate_brackets_batch, generate_copy_batch
 from data.text_data import CharacterTextDataset
 from models import CausalTransformerLM, GRULanguageModel, NestedGravitationalLM
@@ -21,7 +23,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=str, default=None)
     parser.add_argument("--model", type=str, default=None)
-    parser.add_argument("--task", type=str, default=None, choices=["copy", "associative_recall", "brackets", "text"])
+    parser.add_argument("--task", type=str, default=None, choices=["copy", "associative_recall", "brackets", "text", "specialist"])
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--steps-per-epoch", type=int, default=None)
@@ -59,15 +61,35 @@ def experiment_name(config) -> str:
         "associative_recall": f"pairs{config.num_pairs}",
         "brackets": f"depth{config.max_depth}",
         "text": "char",
+        "specialist": "qa",
     }[config.task]
     return f"{config.model}_{config.task}_{suffix}"
+
+
+def load_dataset(config, splits: Iterable[str] = ("train", "val")) -> CharacterTextDataset | SpecialistDataset | None:
+    """The dataset of a text or specialist run and its vocab_size written to config.
+
+    Synthetic tasks generate their batches and get None. `splits` only matters
+    for the specialist task, so that training never opens its test file.
+    """
+    if config.task == "text":
+        dataset = CharacterTextDataset.from_path(
+            config.text_path, config.text_sequence_length, config.seed, config.text_anchor_fraction
+        )
+        config.vocab_size = len(dataset.tokenizer.vocab)
+    elif config.task == "specialist":
+        dataset = SpecialistDataset.load(config.specialist_data_dir, config.text_path, splits, config.seed)
+        config.vocab_size = dataset.vocab_size
+    else:
+        return None
+    return dataset
 
 
 def get_batch(
     config,
     split: str,
     step: int,
-    text_dataset: CharacterTextDataset | None = None,
+    text_dataset: CharacterTextDataset | SpecialistDataset | None = None,
     epoch: int = 0,
 ) -> Dict[str, torch.Tensor]:
     seed_offsets = {"train": 0, "val": 10_000, "test": 20_000}
@@ -80,7 +102,7 @@ def get_batch(
         return generate_associative_recall_batch(config.batch_size, config.num_pairs, max(config.vocab_size, 64), seed)
     if config.task == "brackets":
         return generate_brackets_batch(config.batch_size, config.max_depth, config.noise_tokens, seed)
-    if config.task == "text":
+    if config.task in {"text", "specialist"}:
         assert text_dataset is not None
         return text_dataset.sample_batch(split, config.batch_size, step=batch_step)
     raise ValueError(config.task)
@@ -249,12 +271,12 @@ def main() -> None:
     (output_root / "metrics").mkdir(parents=True, exist_ok=True)
     (output_root / "plots").mkdir(parents=True, exist_ok=True)
 
-    text_dataset = CharacterTextDataset.from_path(
-        config.text_path, config.text_sequence_length, config.seed, config.text_anchor_fraction
-    ) if config.task == "text" else None
-    if config.task == "text" and text_dataset is not None:
-        config.vocab_size = len(text_dataset.tokenizer.vocab)
+    text_dataset = load_dataset(config)
     model = make_model(config)
+    parameter_count = sum(parameter.numel() for parameter in model.parameters())
+    # The chat rebuilds the inventory from the data files and compares it with this one.
+    inventory = {"vocab": text_dataset.tokenizer.vocab} if config.task == "specialist" else {}
+    started = time.monotonic()
     optimizer = AdamW(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
     metrics_path = output_root / "metrics" / f"{name}.csv"
     summary_path = output_root / "metrics" / f"{name}.json"
@@ -262,6 +284,7 @@ def main() -> None:
 
     history = []
     best_val_loss = float("inf")
+    best_epoch = 0
     patience = 0
     with metrics_path.open("w", newline="", encoding="utf-8") as handle:
         writer = None
@@ -291,8 +314,9 @@ def main() -> None:
             handle.flush()
             if val_metrics["loss"] < best_val_loss:
                 best_val_loss = val_metrics["loss"]
+                best_epoch = epoch
                 patience = 0
-                torch.save({"model_state": model.state_dict(), "config": config.to_dict(), "history": history[-5:]}, checkpoint_path)
+                torch.save({"model_state": model.state_dict(), "config": config.to_dict(), "history": history[-5:], **inventory}, checkpoint_path)
             else:
                 patience += 1
                 if patience >= config.early_stopping_patience:
@@ -301,6 +325,10 @@ def main() -> None:
     payload = {
         "experiment": name,
         "best_validation_loss": best_val_loss,
+        "best_epoch": best_epoch,
+        "steps": len(history) * config.steps_per_epoch,
+        "parameter_count": parameter_count,
+        "runtime_seconds": round(time.monotonic() - started, 1),
         "checkpoint": str(checkpoint_path),
         "history": history,
         "config": config.to_dict(),

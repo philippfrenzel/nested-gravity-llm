@@ -9,8 +9,7 @@ import numpy as np
 import torch
 
 from config import ExperimentConfig, set_seed
-from data.text_data import CharacterTextDataset
-from train import experiment_name, get_batch, make_model
+from train import experiment_name, get_batch, load_dataset, make_model
 
 
 def parse_args() -> argparse.Namespace:
@@ -48,9 +47,7 @@ def main() -> None:
     if args.task:
         config.task = args.task
     set_seed(config.seed)
-    text_dataset = CharacterTextDataset.from_path(config.text_path, config.text_sequence_length, config.seed) if config.task == "text" else None
-    if config.task == "text" and text_dataset is not None:
-        config.vocab_size = len(text_dataset.tokenizer.vocab)
+    text_dataset = load_dataset(config)
     model = make_model(config)
     model.load_state_dict(checkpoint["model_state"])
     model.eval()

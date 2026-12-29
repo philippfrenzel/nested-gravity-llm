@@ -16,6 +16,7 @@ nested_gravity_poc/
 ├── report.py
 ├── models/
 ├── data/
+├── docs/decisions/
 ├── tests/
 ├── outputs/
 └── configs/
@@ -35,7 +36,8 @@ python visualize.py --checkpoint outputs/checkpoints/nested_gravity_copy_gap64_b
 
 `chat_app.py` stellt einen selbst trainierten Character-Level-Checkpoint als kleine
 lokale Chat-Oberfläche bereit. Das Modell setzt Eingaben anhand des gelernten
-Cinderella-Textes fort; es ist kein dialogtrainiertes Sprachmodell. Das Repository
+Cinderella-Textes fort; es ist kein dialogtrainiertes Sprachmodell. Mit einem Spezialisten-Checkpoint
+beantwortet er stattdessen Einzelfragen, siehe [Fachfragen im Chat](#fachfragen-im-chat-spezialist). Das Repository
 enthält keine Gewichte, deshalb zuerst trainieren:
 
 ```bash
@@ -57,12 +59,117 @@ mit `weights_only=True`. Eine Datei, die beim Laden Code ausführen will, führt
 mit `UnpicklingError`. Der Schutz setzt PyTorch 2.6.0 oder neuer voraus, weil ältere
 Versionen ihn umgehen lassen (CVE-2025-32434). `requirements.txt` verlangt diese Version;
 eine ältere Umgebung mit `python -m pip install -r requirements.txt` aktualisieren. Der
-Chat liest außerdem die Textdatei, deren Pfad (`text_path`) im Checkpoint steht. Deshalb
-weiterhin nur Checkpoints aus vertrauenswürdiger Quelle verwenden.
+Chat liest außerdem die Textdatei, deren Pfad (`text_path`) im Checkpoint steht, bei einem
+Spezialisten-Checkpoint auch `train.jsonl` aus dem dort genannten Ordner
+(`specialist_data_dir`). Deshalb weiterhin nur Checkpoints aus vertrauenswürdiger Quelle verwenden.
 
 **Stand der Textqualität:** Mit dem aktuellen Profil entstehen Wörter aus dem Märchen,
 aber noch kein lesbarer Satz (siehe [Cinderella-Profil](#cinderella-profil)). Für echte
 Dialoge müsste das Modell auf einem größeren Dialogkorpus trainiert werden.
+
+## Fachfragen im Chat (Spezialist)
+
+`configs/specialist.yaml` trainiert dasselbe zeichenbasierte `nested_gravity` auf
+Frage-Antwort-Paaren zur ersten Erzählung aus `data/cinderella_expanded.txt`. Die Paare
+liegen unter `data/specialist/`: 112 zum Training, je 14 für Validierung und Test (zehn
+Fakten in neuen Formulierungen und vier unbeantwortbare Fragen). Die Entscheidungen dahinter
+stehen in [ADR 0001](docs/decisions/0001-train-character-level-nested-gravity-from-scratch-for-specialist-qa.md)
+(Modell und Training) und
+[ADR 0002](docs/decisions/0002-encode-specialist-qa-with-out-of-inventory-tokens-and-shared-inference.md)
+(Kodierung und Antworterzeugung).
+
+**Ergebnis: Das Qualitätsziel ist verfehlt.** Im Test beantwortet das Modell 0 von 10
+Fakten richtig (Ziel: 8) und enthält sich in 3 von 4 unbeantwortbaren Fällen (Ziel: 4).
+Weil es auch 9 der 10 beantwortbaren Fragen mit „Das weiß ich nicht.“ beantwortet, belegen
+die Enthaltungen nicht, dass es fehlendes Wissen erkennt.
+Es ist kein brauchbarer Auskunftschat.
+
+```bash
+python train.py --config configs/specialist.yaml --seed 42 --checkpoint-path outputs/checkpoints/specialist.pt
+python evaluate.py --checkpoint outputs/checkpoints/specialist.pt --task specialist --split val
+python evaluate.py --checkpoint outputs/checkpoints/specialist.pt --task specialist --split test
+python chat_app.py --checkpoint outputs/checkpoints/specialist.pt --temperature 0.2 --top-k 1 --max-new-tokens 128
+```
+
+- Ohne `--split` wertet `evaluate.py` den Test aus. Zum Vergleichen von Läufen immer
+  `--split val` angeben, sonst dienen die Testfragen zur Optimierung.
+- Die Angaben beim Chat sind nötig: Ohne sie gelten `--top-k 5` und 80 Zeichen, dann können
+  die Antworten von der Auswertung abweichen.
+- Jede Frage wird für sich beantwortet. Das interne Trennzeichen wird nie gezogen, an der
+  Antwort wird nichts nachkorrigiert.
+- Fragen dürfen höchstens 128 Zeichen lang sein. Zeichen, die weder im Korpus noch in den
+  Trainingspaaren vorkommen (etwa Ziffern, `!`, `Ä`, `Ö`), lehnt der Chat mit einer
+  Fehlermeldung ab.
+- `evaluate.py` speichert Verlust und alle Antworten unter
+  `outputs/metrics/nested_gravity_specialist_qa_<split>_evaluation.json`.
+
+### Fragesätze
+
+Jede Zeile der JSONL-Dateien enthält genau vier Textfelder:
+
+| Feld | Inhalt |
+|---|---|
+| `question` | Die Frage |
+| `answer` | Die Referenzantwort, bei unbeantwortbaren Fragen immer `Das weiß ich nicht.` |
+| `fact` | Kürzel des Fakts; Kürzel mit `unknown` am Anfang kennzeichnen unbeantwortbare Fragen |
+| `source` | Wörtliches Zitat aus der ersten Erzählung, bei unbeantwortbaren Fragen leer |
+
+- Fehlt eine Datei oder ist eine Zeile ungültig, bricht das Laden ab. Einen Ersatztext wie bei
+  `task: text` gibt es nicht.
+- `task: specialist` braucht `text_path`. Ohne `--config configs/specialist.yaml` deshalb
+  `--text-path data/cinderella_expanded.txt` angeben.
+- Das Zeicheninventar entsteht aus dem Korpus und `train.jsonl`. Ändert es sich, lehnt der
+  Chat vorhandene Spezialisten-Checkpoints ab. Andere Änderungen an den Trainingspaaren
+  bemerkt er nicht.
+- Dieselbe Frage darf nicht in zwei Dateien stehen; das prüft `tests/test_specialist_data.py`.
+
+### Läufe
+
+Seed 42, ohne vorgeladene Gewichte, Python 3.12.3, PyTorch 2.16.0+cpu, `OMP_NUM_THREADS=1`.
+Je Lauf 596.365 Parameter, 20 Epochen, 1.200 Schritte mit 16 Beispielen.
+
+| Lauf | Einstellung | Laufzeit | Beste Epoche | Validierungsverlust | Fakten | Enthaltungen |
+|---|---|---|---|---|---|---|
+| S1 | Lernrate 0,003, Dropout 0,1 | 748 s | 1 | 0,1375 | 3 von 10 | 4 von 4 |
+| S2 | Lernrate 0,001 | 770 s | 2 | 0,1368 | 3 von 10 | 4 von 4 |
+| S3 (Profil) | Dropout 0,3 | 788 s | 1 | 0,1336 | 2 von 10 | 4 von 4 |
+
+Die letzten beiden Spalten gelten für die Validierung. Keiner der Läufe hat sie bestanden,
+deshalb ging nach der vorab festgelegten Regel der Lauf mit dem niedrigsten
+Validierungsverlust in den Test: S3. S1 und S2 wurden nie auf den Test angewendet. Alle
+Antworten und Verluste stehen in `tasks/runs.md`.
+
+### Test mit S3
+
+Top-k 1, Temperatur 0,2, höchstens 128 Zeichen, erste Ausgabe. Ein neu gestarteter Chat
+lieferte über `/api/generate` für alle 14 Fragen dieselben Antworten. **Fakten: 0 von 10.
+Enthaltungen: 3 von 4.** Die Urteile hat noch kein Mensch geprüft.
+
+| Frage | Referenz | Ausgabe (unverändert) | Urteil |
+|---|---|---|---|
+| Unter welchem Namen kennen wir die Hauptfigur? | Cinderella. | Die Stiefschwestern. | falsch |
+| Unter wessen Dach verbrachte die Tochter ihre Tage? | Bei der Stiefmutter. | Das weiß ich nicht. | falsch |
+| Auf wessen Befehl erfuhr das Land von der Feier? | Der König. | Das weiß ich nicht. | falsch |
+| Wohin musste man gehen, um mitzufeiern? | Im Schloss. | Das weiß ich nicht. | falsch |
+| Welches Zauberwesen stand der Zurückgelassenen bei? | Die gute Fee. | Das weiß ich nicht. | falsch |
+| Aus welcher Feldfrucht entstand der Wagen? | Aus einem Kürbis. | Das weiß ich nicht. | falsch |
+| Wie lange durfte das Mädchen verzaubert bleiben? | Um Mitternacht. | Das weiß ich nicht. | falsch |
+| Welches Kleidungsstück rutschte ihr beim Fliehen ab? | Einen Schuh. | Das weiß ich nicht. | falsch |
+| Welcher junge Mann nahm das Fundstück an sich? | Der Prinz. | Das weiß ich nicht. | falsch |
+| Bei welchen Verwandten hatte die Schuhprobe keinen Erfolg? | Die Stiefschwestern. | Das weiß ich nicht. | falsch |
+| Kannst du mir ein Rezept für Brot nennen? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Wie funktioniert ein Motor im Flugzeug? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Welche Augenfarbe besitzt der Prinz? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
+| Hatten die Pferde vor der Kutsche Namen? | Das weiß ich nicht. | Die gute Fee. | falsch |
+
+In allen drei Läufen liegt der niedrigste Validierungsverlust in Epoche 1 oder 2, während
+der Trainingsverlust danach gegen null fällt. Ein Zusammenhang mit den schwachen Antworten
+liegt nahe, ist aber nicht geprüft. Offen ist auch, ob es schadet, dass beim Training die
+Auffüllzeichen kürzerer Zeilen in die gespeicherten Zentrenwerte (`center_values`)
+einfließen. Die Ergebnisse gelten für 14 Fragen und einen Seed je Einstellung.
+
+Die 14 Testfragen sind jetzt bekannt. Ein neuer Versuch braucht neue Testfragen, sonst misst
+der Test keine unbekannten Formulierungen mehr.
 
 ## Cinderella-Profil
 
@@ -111,7 +218,7 @@ oder das Korpus deutlich vergrößern.
 
 ### Hinweise zum Training
 
-- Fehlt die Datei unter `text_path`, trainiert `train.py` ohne Warnung auf einem
+- Fehlt die Datei unter `text_path`, trainiert `train.py` bei `task: text` ohne Warnung auf einem
   eingebauten Ersatztext. Vor einem Lauf prüfen: `test -s data/cinderella_expanded.txt`.
 - Läufe mit gleichem Modell und gleicher Aufgabe überschreiben ihre Metriken unter
   `outputs/metrics/`, auch mit eigenem `--checkpoint-path`.
@@ -161,6 +268,7 @@ ausführen.
 - Associative Recall mit zufälligen Schlüssel-Wert-Paaren
 - Hierarchical Brackets mit mehreren Klammertypen
 - Character-Level-Textdaten mit eingebautem deutschem Fallback-Korpus oder `data/text.txt`
+- Fachfragen (`specialist`) mit Frage-Antwort-Paaren zur ersten Cinderella-Erzählung, siehe [Fachfragen im Chat](#fachfragen-im-chat-spezialist)
 
 ## Hierarchische Nested-Set-Bruecken
 
@@ -212,7 +320,7 @@ Checkpoint steht der Batch-Mittelwert in der bisherigen Form
 - Standard-Seed: `42`
 - CPU-kompatible PyTorch-Implementierung
 - Checkpoints unter `outputs/checkpoints/`
-- CSV/JSON-Metriken unter `outputs/metrics/`
+- CSV/JSON-Metriken unter `outputs/metrics/`; die JSON-Datei eines Trainings nennt auch beste Epoche, Schritte, Parameterzahl und Laufzeit
 - PNG-Plots unter `outputs/plots/`
 - Statischer HTML-Report mit Vergleichstabelle und Artefakt-Galerie über `python report.py`; Ausgabe: `outputs/report.html`
 - `configs/default.yaml` verwendet bewusst nur ein flaches YAML-kompatibles `key: value`-Format, damit keine zusätzliche YAML-Bibliothek nötig ist

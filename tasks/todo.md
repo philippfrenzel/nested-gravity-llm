@@ -1,76 +1,71 @@
-# Aufgabenliste: Lesbarer Cinderella-Satz
+# Aufgabenliste: Fachfragen im lokalen Chat V1
 
-Details, Dateien und Laufablauf stehen in `tasks/plan.md`. Einen Task erst abhaken, wenn alle Akzeptanzkriterien und die Prüfung erfüllt sind.
+Dateien, Entscheidungen und Laufregeln stehen in `tasks/plan.md`. Einen Task erst abhaken, wenn alle Akzeptanzkriterien und die Prüfung erfüllt sind.
 
-## Phase 1: Grundlage
+## Phase 1: Vom Datensatz zum Checkpoint
 
-- [x] **Task 1: Budgetkonformes Profil und lauffähiger Weg vom Training zum Chat**
-  - `configs/cinderella.yaml` ergibt ohne Override höchstens 20 Epochen, 60 Schritte und Batchgröße 16. Ein Test prüft das.
-  - Die Chat-Tests erzeugen ihren Checkpoint in einem temporären Verzeichnis. Zweimaliges Laden liefert mit Top-k 1 denselben Text.
-  - Alle Tests bestehen in einem frischen Checkout ohne vorhandene Checkpoints.
-  - Prüfung: `python3 -m unittest discover -s tests -v`
+- [x] **Task 1: Fragesätze und Kodierung**
+  - Die Dateien enthalten 112, 14 und 14 Paare in der festgelegten Verteilung. Die vier unbeantwortbaren Testfragen sind zwei themenfremde und zwei nach fehlenden Details. Das Beispiel „Wer ließ den Ball ankündigen?“ und bloße Umstellungen davon kommen im Test nicht vor.
+  - Tests belegen: Keine normalisierte Frage steht in zwei Anteilen, jedes Zitat steht wörtlich in der ersten Erzählung, jedes Test- und Validierungszeichen ist im Inventar.
+  - Fehlende oder fehlerhafte Dateien führen zum Abbruch. Ziele sind um ein Zeichen verschoben, die Maske umfasst genau Antwort und Endmarke.
+  - Prüfung: `python3 -m unittest tests.test_specialist_data -v`, dazu alle 14 Testfragen gegen Training und Validierung lesen: Sie müssen sich sprachlich deutlich unterscheiden.
   - Abhängigkeiten: keine
-- [x] **Task 2: Ausgangslauf R0**
-  - R0 läuft mit dem Codestand aus Task 1, Seed 42 und ohne vorgeladene Gewichte.
-  - Alle Trainings- und Validierungsverluste sind endlich.
-  - `tasks/runs.md` enthält alle Angaben aus Schritt 5 des Laufablaufs.
-  - Prüfung: Einträge mit `outputs/metrics/nested_gravity_text_char.json` im Worktree abgleichen
+- [x] **Task 2: Spezialist trainieren und speichern**
+  - Ein Test hält das Profil bei höchstens 1.000.000 Parametern, 1.200 Schritten und 16 Beispielen je Schritt.
+  - Ein kurzer Lauf verändert die Gewichte, hat endliche Verluste und speichert den Stand mit dem niedrigsten Validierungsverlust. Die Validierung nutzt immer alle 14 Paare. Die Testdatei wird nicht geöffnet.
+  - Die Metrikdatei nennt Parameterzahl, Schritte und beste Epoche. Batches der bisherigen Aufgaben bleiben bitgleich.
+  - Prüfung: `python3 -m unittest tests.test_specialist_training tests.test_training -v`
   - Abhängigkeiten: Task 1
 
 ## Checkpoint A
 
 - [x] Alle Tests bestehen.
-- [x] R0 ist dokumentiert und die gemessene Laufzeit passt zur Schätzung. Bei mehr als 45 Minuten zuerst die Ursache klären.
+- [x] Der Commit mit den Testfragen liegt vor dem ersten Lauf.
+- [x] S1 läuft im Hintergrund auf dem Stand von Task 2.
 
-## Phase 2: Verbesserung bis zum lesbaren Satz
+## Phase 2: Fragen und auswerten
 
-- [x] **Task 3: Zentren je Sequenz führen**
-  - Bei gleichem Ausgangszustand liefert eine Zeile im 16er-Batch dieselben Logits wie allein (Toleranz 1e-5), mit und ohne Brücken. Der Test schlägt vor der Änderung fehl.
-  - Form und Namen in `state_dict` bleiben gleich. Ein Checkpoint im alten Format lässt sich laden.
-  - Kausalitäts- und Formtests bestehen. Gradienten sind endlich und ein Trainingsschritt verändert die Gewichte.
-  - Prüfung: `python3 -m unittest tests.test_causality tests.test_shapes tests.test_training -v`
-  - Abhängigkeiten: Task 1
-- [x] **Task 4: Lernrate an das Budget anpassen, Lauf R1**
-  - Nur die Lernrate im Cinderella-Profil ändert sich, die Standardwerte in `config.py` bleiben.
-  - R1 ist vollständig in `tasks/runs.md` dokumentiert und mit R0 verglichen.
-  - Das Urteil nennt jedes Teilkriterium: Satzende, Substantiv, Grammatik, Bezug zum Märchen, keine Schleife.
-  - Prüfung: voller Lauf nach dem Laufablauf
-  - Abhängigkeiten: Tasks 2 und 3
+- [x] **Task 3: Fragemodus im Chat**
+  - Mit einem Spezialisten-Checkpoint zeigt die Seite Fragemodus und Wissensbereich, sonst die bisherige Oberfläche.
+  - Die Generierung endet an der Endmarke oder nach der Höchstzahl neuer Zeichen. Die Antwort enthält weder Frage noch Marken, und jede Frage wird unabhängig von früheren beantwortet.
+  - Unbekannte Zeichen und zu lange Fragen ergeben eine verständliche Fehlermeldung. Es gibt keine Ersatzantwort. Bisherige Text-Checkpoints liefern dieselbe Fortsetzung wie zuvor.
+  - Prüfung: `python3 -m unittest tests.test_chat_app tests.test_specialist_chat -v`, dazu die Seite mit einem kurz trainierten Checkpoint im Browser ansehen
+  - Abhängigkeiten: Task 2
+- [x] **Task 4: Auswertung mit Antworten**
+  - Ausgabe und JSON-Datei enthalten je Frage Referenz, Fundstelle und unveränderte Antwort sowie den Verlust. Die Einstellungen sind Top-k 1, Temperatur 0,2 und 128 Zeichen.
+  - Ein Test belegt, dass Chat und Auswertung nach erneutem Laden dieselben Antworten geben und nur die Frage in die Generierung geht.
+  - `visualize.py` und `report.py` verarbeiten einen Spezialisten-Lauf ohne Fehler.
+  - Prüfung: `python3 -m unittest tests.test_specialist_evaluation -v`, dann `evaluate.py --split val`, `visualize.py` und `report.py` mit einem kurz trainierten Checkpoint
+  - Abhängigkeiten: Task 3
 
 ## Checkpoint B
 
 - [x] Alle Tests bestehen.
-- [x] R1 bestanden: Tasks 5 und 6 als „entfällt“ abhaken und mit Task 7 fortfahren. Sonst weiter mit Task 5. (R1 nicht bestanden, weiter mit Task 5.)
+- [x] Training, Chat und Auswertung funktionieren zusammen mit einem kurz trainierten Checkpoint.
+- [x] Die Testfragen wurden noch keinem voll trainierten Modell gestellt.
 
-## Phase 2b: Nur falls R1 nicht besteht
+## Phase 3: Läufe und Nachweis
 
-- [x] **Task 5 (nur falls R1 nicht besteht): Trainingsfenster an Absatzanfängen, Lauf R2**
-  - Der neue Parameter `text_anchor_fraction` steht standardmäßig auf 0 und lässt die bisherigen Batches bitgleich. Im Cinderella-Profil steht er auf 0,25.
-  - Verankerte Fenster stammen gleichverteilt aus allen Absatzanfängen des Trainingsanteils. Ziele bleiben um ein Zeichen verschoben, Validierung und Test unverändert.
-  - R2 ist dokumentiert und beurteilt wie R1.
-  - Prüfung: `python3 -m unittest tests.test_training -v`, danach voller Lauf
+- [x] **Task 5: Lauf S1 beurteilen**
+  - S1 lief vollständig im Budget, mit Seed 42, ohne vorgeladene Gewichte und mit endlichen Verlusten.
+  - `tasks/runs.md` nennt Commit, Einstellung, Parameterzahl, Schritte, Laufzeit, beste Epoche und Verluste.
+  - Alle 14 Validierungsantworten stehen dort unverändert mit Einzelurteil.
+  - Prüfung: Einträge mit der Metrikdatei und der Ausgabe von `evaluate.py --split val` abgleichen
   - Abhängigkeiten: Task 4
-- [x] **Task 6 (nur falls R2 nicht besteht): Lokale Kraft normieren, Lauf R3**
-  - Gleiche Nachbarn ergeben unabhängig von ihrer Anzahl dieselbe Kraft. Ein Test mit festen Eingaben belegt das.
-  - Die Normierung ist abschaltbar und standardmäßig aus, damit vorhandene Checkpoints gleich rechnen. Kausalität bleibt erhalten.
-  - R3 ist dokumentiert und beurteilt wie R1.
-  - Prüfung: `python3 -m unittest tests.test_causality tests.test_shapes -v`, danach voller Lauf
+- [x] **Task 6 (nur falls S1 die Validierung nicht besteht): Läufe S2 und S3**
+  - Beide Läufe weichen nur in der festgelegten Einstellung von S1 ab und sind dokumentiert wie S1.
+  - Der Lauf für den Test ist nach der Regel in `tasks/plan.md` gewählt. `configs/specialist.yaml` enthält dessen Einstellung.
+  - Es gibt keinen vierten Lauf und keine Änderung an Daten oder Auswahlregel.
+  - Prüfung: wie Task 5, für beide Läufe
   - Abhängigkeiten: Task 5
-
-## Checkpoint C
-
-- [ ] Ein Lauf hat bestanden. Andernfalls anhalten und die vier Ergebnisse mit einem Vorschlag dem Menschen vorlegen. Keinen fünften Lauf starten und die README nicht als Erfolg formulieren.
-
-## Phase 3: Nachweis
-
-- [ ] **Task 7: Satz im Chat nachweisen und dokumentieren**
-  - Zwei neu gestartete Chat-Prozesse liefern über `/api/generate` denselben ersten Satz. `evaluate.py` läuft mit demselben Checkpoint durch.
-  - Die README zeigt Anfang und unveränderte Ausgabe getrennt und nennt Umgebung, Epochen, Schritte, beste Epoche, Validierungsverlust, alle Läufe und die Änderungen gegenüber R0.
-  - Die README behauptet nicht mehr, ein Checkpoint sei vorhanden. Sie zeigt den Trainingsbefehl vor dem Chat-Start. Unter `outputs/` ist nichts neu versioniert.
-  - Prüfung: gesamte Testsuite, `evaluate.py` und zwei HTTP-Anfragen an `chat_app.py` mit `Es war einmal`
-  - Abhängigkeiten: erster bestandener Lauf aus Task 4, 5 oder 6
+- [x] **Task 7: Einmaliger Test und README**
+  - `evaluate.py --split test` läuft einmal mit dem gewählten Checkpoint. Danach liefert ein neu gestarteter Chat über `/api/generate` für alle 14 Fragen dieselben Antworten.
+  - Die README nennt Befehle, Umgebung, Parameterzahl, Schritte, Laufzeit, gewählte Epoche und alle Läufe. Sie zeigt alle 14 Fragen mit Referenz, unveränderter Ausgabe und Einzelurteil sowie beide Trefferquoten.
+  - Ein verfehltes Ziel ist klar als verfehlt benannt. Unter `outputs/` ist nichts neu versioniert.
+  - Prüfung: gesamte Testsuite, Abgleich der Auswertung mit 14 HTTP-Antworten
+  - Abhängigkeiten: Task 5 oder Task 6
 
 ## Checkpoint: Abschluss
 
-- [ ] Alle vier Erfolgskriterien der Spezifikation sind belegt.
-- [ ] Ein Mensch hat den Satz als lesbar bestätigt.
+- [x] Jedes der fünf Erfolgskriterien ist belegt oder als verfehlt dokumentiert.
+- [ ] Ein Mensch hat die 14 Einzelurteile geprüft.

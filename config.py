@@ -63,6 +63,7 @@ class ExperimentConfig:
     config_path: Optional[str] = None
     checkpoint_path: Optional[str] = None
     text_path: Optional[str] = None
+    specialist_data_dir: str = "data/specialist"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
