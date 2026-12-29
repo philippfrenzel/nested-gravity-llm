@@ -8,11 +8,13 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from data.specialist import UNKNOWN_ANSWER, SpecialistDataset, normalize_question
+from data.specialist import UNKNOWN_ANSWER, SpecialistDataset, normalize_question, parse_story_sections
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data" / "specialist"
 CORPUS = ROOT / "data" / "cinderella_expanded.txt"
+FAIRY_TALES_DIR = ROOT / "data" / "fairy_tales"
+FAIRY_TALES_CORPUS = FAIRY_TALES_DIR / "corpus.txt"
 EXAMPLE = "Wer ließ den Ball ankündigen?"
 
 
@@ -151,6 +153,134 @@ class EncodingTests(unittest.TestCase):
                 (data_dir / "val.jsonl").write_text(line, encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, re.escape("val.jsonl")):
                     SpecialistDataset.load(data_dir, CORPUS, ("train", "val"))
+
+
+class MultiStoryBindingTests(unittest.TestCase):
+    SHORT_CORPUS = (
+        "Cinderella - Erste Erzählung\n\n"
+        "Cinderella verlor auf der Treppe einen Schuh.\n\n"
+        "Rotkäppchen - Nacherzählung\n\n"
+        "Rotkäppchen begegnete im Wald einem Wolf.\n"
+    )
+
+    def make_dataset_dir(self, train_rows, val_rows=None):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        corpus = root / "corpus.txt"
+        corpus.write_text(self.SHORT_CORPUS, encoding="utf-8")
+        data_dir = root / "pairs"
+        data_dir.mkdir()
+        (data_dir / "train.jsonl").write_text(
+            "\n".join(json.dumps(row, ensure_ascii=False) for row in train_rows) + "\n",
+            encoding="utf-8",
+        )
+        if val_rows is not None:
+            (data_dir / "val.jsonl").write_text(
+                "\n".join(json.dumps(row, ensure_ascii=False) for row in val_rows) + "\n",
+                encoding="utf-8",
+            )
+        return data_dir, corpus
+
+    def valid_rows(self):
+        return [
+            {
+                "story": "Cinderella",
+                "question": "Was verlor das Mädchen im Märchen Cinderella?",
+                "answer": "Einen Schuh.",
+                "fact": "shoe",
+                "source": "Cinderella verlor auf der Treppe einen Schuh.",
+            },
+            {
+                "story": "Rotkäppchen",
+                "question": "Welchem Tier begegnet das Mädchen im Märchen Rotkäppchen?",
+                "answer": "Einem Wolf.",
+                "fact": "opponent",
+                "source": "Rotkäppchen begegnete im Wald einem Wolf.",
+            },
+            {
+                "story": "Rotkäppchen",
+                "question": "Was verlor das Mädchen im Märchen Rotkäppchen auf der Treppe?",
+                "answer": UNKNOWN_ANSWER,
+                "fact": "unknown_cross",
+                "source": "",
+            },
+        ]
+
+    def test_valid_quotes_and_abstentions_load_for_both_stories(self):
+        data_dir, corpus = self.make_dataset_dir(self.valid_rows())
+
+        dataset = SpecialistDataset.load(data_dir, corpus, ("train",))
+
+        self.assertEqual(dataset.story_names, ("Cinderella", "Rotkäppchen"))
+        self.assertEqual(
+            dataset.story_headings,
+            {
+                "Cinderella": "Cinderella - Erste Erzählung",
+                "Rotkäppchen": "Rotkäppchen - Nacherzählung",
+            },
+        )
+        self.assertEqual(len(dataset.splits["train"]), 3)
+
+    def test_swapped_quotes_are_rejected_in_both_directions(self):
+        cinderella_row, rotkaeppchen_row, _ = self.valid_rows()
+        cases = {
+            "cinderella using rotkaeppchen quote": {**cinderella_row, "source": rotkaeppchen_row["source"]},
+            "rotkaeppchen using cinderella quote": {**rotkaeppchen_row, "source": cinderella_row["source"]},
+        }
+        for name, bad_row in cases.items():
+            with self.subTest(name):
+                data_dir, corpus = self.make_dataset_dir(self.valid_rows(), val_rows=[bad_row])
+                with self.assertRaisesRegex(ValueError, re.escape("val.jsonl")):
+                    SpecialistDataset.load(data_dir, corpus, ("train", "val"))
+
+    def test_missing_wrong_or_ambiguous_story_names_are_rejected(self):
+        cinderella_row, rotkaeppchen_row, _ = self.valid_rows()
+        without_story = {key: value for key, value in cinderella_row.items() if key != "story"}
+        cases = {
+            "missing story field": without_story,
+            "unknown story value": {**cinderella_row, "story": "Schneewittchen"},
+            "missing story name in question": {**cinderella_row, "question": "Was verlor das Mädchen auf der Treppe?"},
+            "wrong story name in question": {
+                **cinderella_row,
+                "question": "Was verlor das Mädchen im Märchen Rotkäppchen?",
+            },
+            "both story names in question": {
+                **rotkaeppchen_row,
+                "question": "Welchem Tier begegnet Rotkäppchen statt Cinderella?",
+            },
+        }
+        for name, bad_row in cases.items():
+            with self.subTest(name):
+                data_dir, corpus = self.make_dataset_dir(self.valid_rows(), val_rows=[bad_row])
+                with self.assertRaisesRegex(ValueError, re.escape("val.jsonl")):
+                    SpecialistDataset.load(data_dir, corpus, ("train", "val"))
+
+    def test_invalid_abstentions_are_rejected(self):
+        cinderella_row, _, unknown_row = self.valid_rows()
+        cases = {
+            "unknown with source": {**unknown_row, "source": cinderella_row["source"]},
+            "unknown with wrong answer": {**unknown_row, "answer": "Einen Schuh."},
+            "unknown missing story name in question": {
+                **unknown_row,
+                "question": "Was verlor das Mädchen auf der Treppe?",
+            },
+        }
+        for name, bad_row in cases.items():
+            with self.subTest(name):
+                data_dir, corpus = self.make_dataset_dir(self.valid_rows(), val_rows=[bad_row])
+                with self.assertRaisesRegex(ValueError, re.escape("val.jsonl")):
+                    SpecialistDataset.load(data_dir, corpus, ("train", "val"))
+
+    def test_fairy_tales_corpus_keeps_first_cinderella_verbatim_and_adds_rotkaeppchen(self):
+        sections, headings = parse_story_sections(FAIRY_TALES_CORPUS.read_text(encoding="utf-8"))
+
+        self.assertEqual(tuple(sections), ("Cinderella", "Rotkäppchen"))
+        self.assertEqual(headings["Cinderella"], "Cinderella - Erste Erzählung")
+        self.assertEqual(sections["Cinderella"].strip(), first_story().strip())
+        self.assertIn("Rotkäppchen", sections["Rotkäppchen"])
+        self.assertIn("Wolf", sections["Rotkäppchen"])
+        self.assertIn("Jäger", sections["Rotkäppchen"])
 
 
 if __name__ == "__main__":
