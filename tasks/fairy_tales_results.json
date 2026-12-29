@@ -1,0 +1,218 @@
+{
+  "loss": 0.12158548086881638,
+  "accuracy": 0.9469387531280518,
+  "settings": {
+    "top_k": 1,
+    "temperature": 0.2,
+    "max_new_tokens": 128
+  },
+  "summary": {
+    "overall": {
+      "total": 14,
+      "correct_facts": 1,
+      "correct_abstentions": 2,
+      "cross_story_confusions": 0,
+      "false_abstentions": 6,
+      "other_errors": 5,
+      "answerable": {
+        "total": 10,
+        "correct": 1,
+        "cross_story_confusion": 0,
+        "false_abstention": 6,
+        "other_error": 3
+      },
+      "unanswerable": {
+        "total": 4,
+        "correct_abstention": 2,
+        "cross_story_confusion": 0,
+        "other_error": 2
+      }
+    },
+    "by_story": {
+      "Cinderella": {
+        "total": 7,
+        "correct_facts": 1,
+        "correct_abstentions": 1,
+        "cross_story_confusions": 0,
+        "false_abstentions": 1,
+        "other_errors": 4,
+        "answerable": {
+          "total": 5,
+          "correct": 1,
+          "cross_story_confusion": 0,
+          "false_abstention": 1,
+          "other_error": 3
+        },
+        "unanswerable": {
+          "total": 2,
+          "correct_abstention": 1,
+          "cross_story_confusion": 0,
+          "other_error": 1
+        }
+      },
+      "Rotkäppchen": {
+        "total": 7,
+        "correct_facts": 0,
+        "correct_abstentions": 1,
+        "cross_story_confusions": 0,
+        "false_abstentions": 5,
+        "other_errors": 1,
+        "answerable": {
+          "total": 5,
+          "correct": 0,
+          "cross_story_confusion": 0,
+          "false_abstention": 5,
+          "other_error": 0
+        },
+        "unanswerable": {
+          "total": 2,
+          "correct_abstention": 1,
+          "cross_story_confusion": 0,
+          "other_error": 1
+        }
+      }
+    }
+  },
+  "answers": [
+    {
+      "story": "Cinderella",
+      "fact": "helper",
+      "question_type": "answerable",
+      "question": "Wer leistet dem bedrängten Mädchen im Märchen Cinderella Beistand?",
+      "reference": "Die gute Fee.",
+      "source": "Da erschien ihre gute Fee.",
+      "answer": "Der Zauber endet um Mitternacht.",
+      "verdict": "other_error"
+    },
+    {
+      "story": "Cinderella",
+      "fact": "opponent",
+      "question_type": "answerable",
+      "question": "Wer verdirbt im Märchen Cinderella dem Mädchen den Abend durch Arbeit?",
+      "reference": "Die Stiefmutter.",
+      "source": "Auch Cinderella wollte zum Fest, aber ihre Stiefmutter gab ihr so viel Arbeit, dass dafür keine Zeit blieb.",
+      "answer": "Die Stiefmutter.",
+      "verdict": "correct"
+    },
+    {
+      "story": "Cinderella",
+      "fact": "place",
+      "question_type": "answerable",
+      "question": "Wo versammeln sich die Gäste zur Feier im Märchen Cinderella?",
+      "reference": "Im Schloss.",
+      "source": "Eines Tages ließ der König verkünden, dass im Schloss ein großer Ball stattfinden werde.",
+      "answer": "Der Zauber endet um Mitternacht.",
+      "verdict": "other_error"
+    },
+    {
+      "story": "Cinderella",
+      "fact": "warning",
+      "question_type": "answerable",
+      "question": "Welchen warnenden Hinweis gibt man dem Mädchen im Märchen Cinderella?",
+      "reference": "Der Zauber endet um Mitternacht.",
+      "source": "Die Fee warnte sie jedoch: Der Zauber werde um Mitternacht enden.",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "false_abstention"
+    },
+    {
+      "story": "Cinderella",
+      "fact": "coach",
+      "question_type": "answerable",
+      "question": "Woraus lässt der Zauber im Märchen Cinderella eine Kutsche entstehen?",
+      "reference": "Aus einem Kürbis.",
+      "source": "Mit einem Zauber verwandelte sie einen Kürbis in eine Kutsche und Cinderellas Arbeitskleid in ein festliches Gewand.",
+      "answer": "Der Zauber endet um Mitternacht.",
+      "verdict": "other_error"
+    },
+    {
+      "story": "Cinderella",
+      "fact": "unknown_cross",
+      "question_type": "unanswerable",
+      "question": "Welcher Wolf lockt das Mädchen im Märchen Cinderella auf eine Wiese?",
+      "reference": "Das weiß ich nicht.",
+      "source": "",
+      "answer": "Der Zauber endet um Mitternacht.",
+      "verdict": "other_error"
+    },
+    {
+      "story": "Cinderella",
+      "fact": "unknown_cross",
+      "question_type": "unanswerable",
+      "question": "Womit ist der Korb gefüllt, den das Mädchen im Märchen Cinderella zur Großmutter bringt?",
+      "reference": "Das weiß ich nicht.",
+      "source": "",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "correct_abstention"
+    },
+    {
+      "story": "Rotkäppchen",
+      "fact": "helper",
+      "question_type": "answerable",
+      "question": "Wer leistet dem bedrängten Mädchen im Märchen Rotkäppchen Beistand?",
+      "reference": "Der Jäger.",
+      "source": "Kurz darauf kam ein aufmerksamer Jäger am Haus vorbei und hörte das Schnarchen. Er trat ein, entdeckte den schlafenden Wolf und befreite Rotkäppchen und die Großmutter unversehrt.",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "false_abstention"
+    },
+    {
+      "story": "Rotkäppchen",
+      "fact": "opponent",
+      "question_type": "answerable",
+      "question": "Wer lauert im Märchen Rotkäppchen dem Mädchen mit einer List auf?",
+      "reference": "Der Wolf.",
+      "source": "Unterwegs begegnete Rotkäppchen einem listigen Wolf.",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "false_abstention"
+    },
+    {
+      "story": "Rotkäppchen",
+      "fact": "place",
+      "question_type": "answerable",
+      "question": "Wo steht das einsame Haus der alten Frau im Märchen Rotkäppchen?",
+      "reference": "Im Wald.",
+      "source": "Die Großmutter wohnte allein in einem kleinen Haus tief im Wald und war eines Tages krank und schwach.",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "false_abstention"
+    },
+    {
+      "story": "Rotkäppchen",
+      "fact": "warning",
+      "question_type": "answerable",
+      "question": "Welchen warnenden Hinweis gibt man dem Mädchen im Märchen Rotkäppchen?",
+      "reference": "Nicht vom Weg abkommen.",
+      "source": "Vor dem Abschied ermahnte die Mutter das Mädchen ausdrücklich, nicht vom Weg abzukommen.",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "false_abstention"
+    },
+    {
+      "story": "Rotkäppchen",
+      "fact": "basket",
+      "question_type": "answerable",
+      "question": "Was enthält der Proviantkorb im Märchen Rotkäppchen?",
+      "reference": "Kuchen und Wein.",
+      "source": "Am Morgen packte die Mutter einen Korb mit Kuchen und Wein.",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "false_abstention"
+    },
+    {
+      "story": "Rotkäppchen",
+      "fact": "unknown_cross",
+      "question_type": "unanswerable",
+      "question": "Woraus lässt ein Zauber im Märchen Rotkäppchen eine Kutsche entstehen?",
+      "reference": "Das weiß ich nicht.",
+      "source": "",
+      "answer": "Der Jäger.",
+      "verdict": "other_error"
+    },
+    {
+      "story": "Rotkäppchen",
+      "fact": "unknown_cross",
+      "question_type": "unanswerable",
+      "question": "Auf welcher Treppe verliert das Mädchen im Märchen Rotkäppchen einen Schuh?",
+      "reference": "Das weiß ich nicht.",
+      "source": "",
+      "answer": "Das weiß ich nicht.",
+      "verdict": "correct_abstention"
+    }
+  ]
+}
