@@ -2,17 +2,22 @@
 
 import contextlib
 import io
+import json
 import pickle
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 import torch
 
 import train
-from chat_app import TextGenerator
+from chat_app import TextGenerator, make_handler
 
 CORPUS = Path(__file__).resolve().parents[1] / "data" / "cinderella_expanded.txt"
 
@@ -199,6 +204,44 @@ class ChatApplicationTests(unittest.TestCase):
                     self.assertEqual(only_ab, "aaaa")
                     self.assertEqual(only_d_space, "DDDD")
                     self.assertEqual(limited, "aa")
+
+    def test_http_api_forwards_text_context_and_rejects_invalid_context(self):
+        generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=4, top_k=1)
+        stoi = generator.tokenizer.stoi
+
+        def biased_model(context):
+            logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+            logits[0, -1, stoi["e"]] = 100.0
+            logits[0, -1, stoi["a"]] = 2.0
+            return logits
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(generator))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}/api/generate"
+
+        def post(payload):
+            request = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(request) as response:
+                return json.loads(response.read())
+
+        with mock.patch.object(generator, "model", biased_model):
+            bounded = post({"prompt": "Der ", "context": {"allowed_characters": "a", "max_new_tokens": 2}})
+            with self.assertRaises(urllib.error.HTTPError) as rejected:
+                post({"prompt": "Der ", "context": None})
+            self.addCleanup(rejected.exception.close)
+            error_body = json.loads(rejected.exception.read())
+            plain = post({"prompt": "Der "})
+
+        self.assertEqual(bounded, {"completion": "aa"})
+        self.assertEqual(rejected.exception.code, 400)
+        self.assertEqual(set(error_body), {"error"})
+        self.assertEqual(plain, {"completion": "eeee"})
 
 
 if __name__ == "__main__":

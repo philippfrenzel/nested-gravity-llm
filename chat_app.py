@@ -306,11 +306,17 @@ def make_handler(generator: TextGenerator) -> type[BaseHTTPRequestHandler]:
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                payload: dict[str, Any] = json.loads(self.rfile.read(length))
+                payload: Any = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("Request body must be a JSON object.")
                 prompt = payload.get("prompt")
                 if not isinstance(prompt, str):
                     raise ValueError("Prompt must be text.")
-                self._respond(HTTPStatus.OK, {"completion": generator.generate(prompt)})
+                if "context" in payload:
+                    completion = generator.generate(prompt, context=payload["context"])
+                else:
+                    completion = generator.generate(prompt)
+                self._respond(HTTPStatus.OK, {"completion": completion})
             except (ValueError, json.JSONDecodeError) as error:
                 self._respond(HTTPStatus.BAD_REQUEST, {"error": str(error)})
 

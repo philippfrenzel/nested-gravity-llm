@@ -273,6 +273,97 @@ class SpecialistChatTests(unittest.TestCase):
         self.addCleanup(rejected.exception.close)
         self.assertEqual(rejected.exception.code, 400)
 
+    def test_api_forwards_context_rules_rejects_invalid_context_and_keeps_requests_stateless(self):
+        generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=5, top_k=1)
+        dataset = generator.dataset
+        stoi = dataset.tokenizer.stoi
+
+        def biased_model(context):
+            logits = torch.full((1, context.size(1), generator.config.vocab_size), -10.0)
+            logits[0, -1, dataset.separator_id] = 200.0
+            logits[0, -1, stoi["e"]] = 100.0
+            logits[0, -1, stoi["J"]] = 3.0
+            logits[0, -1, stoi["a"]] = 2.0
+            logits[0, -1, stoi["."]] = 1.0
+            logits[0, -1, stoi["N"]] = 3.0
+            logits[0, -1, stoi["i"]] = 2.0
+            logits[0, -1, stoi["n"]] = 1.0
+            logits[0, -1, dataset.end_id] = -20.0
+            return logits
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(generator))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}/api/generate"
+
+        def post(payload):
+            request = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(request) as response:
+                return response.status, json.loads(response.read())
+
+        def post_bad(payload):
+            request = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as rejected:
+                urllib.request.urlopen(request)
+            self.addCleanup(rejected.exception.close)
+            return rejected.exception.code, json.loads(rejected.exception.read())
+
+        with mock.patch.object(generator, "model", biased_model), mock.patch.object(
+            generator, "generate", wraps=generator.generate
+        ) as spy:
+            status_1, body_1 = post(
+                {"prompt": "Wer?", "context": {"allowed_characters": "Ja.", "max_new_tokens": 2}}
+            )
+            status_2, body_2 = post({"prompt": "Wer?", "context": {"allowed_characters": "Nin"}})
+            status_3, body_3 = post({"prompt": "Wer?", "context": {"max_new_tokens": 1}})
+
+            invalid_payloads = [
+                {"prompt": "Wer?", "context": None},
+                {"prompt": "Wer?", "context": {}},
+                {"prompt": "Wer?", "context": {"unknown": 1}},
+                {"prompt": "Wer?", "context": {"allowed_characters": "Ja§"}},
+                {"prompt": "Wer?", "context": {"max_new_tokens": True}},
+                {"prompt": "Wer?", "context": {"max_new_tokens": 0}},
+            ]
+            bad_responses = [post_bad(payload) for payload in invalid_payloads]
+
+            status_plain, body_plain = post({"prompt": "Wer?"})
+
+        self.assertEqual(status_1, 200)
+        self.assertEqual(set(body_1), {"completion"})
+        self.assertEqual(body_1["completion"], "JJ")
+        self.assertLessEqual(len(body_1["completion"]), 2)
+        self.assertTrue(set(body_1["completion"]).issubset(set("Ja.")))
+
+        self.assertEqual(status_2, 200)
+        self.assertEqual(set(body_2), {"completion"})
+        self.assertEqual(body_2["completion"], "NNNNN")
+
+        self.assertEqual(status_3, 200)
+        self.assertEqual(set(body_3), {"completion"})
+        self.assertEqual(body_3["completion"], "e")
+
+        for code, error_body in bad_responses:
+            self.assertEqual(code, 400)
+            self.assertEqual(set(error_body), {"error"})
+            self.assertTrue(error_body["error"])
+
+        self.assertEqual(status_plain, 200)
+        self.assertEqual(set(body_plain), {"completion"})
+        self.assertEqual(body_plain["completion"], "eeeee")
+
+        self.assertTrue(all(call.args == ("Wer?",) for call in spy.call_args_list))
+        self.assertEqual(spy.call_args_list[-1].kwargs, {})
+
 
 class FairyTalesChatTests(unittest.TestCase):
     @classmethod
