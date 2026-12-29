@@ -16,7 +16,7 @@ import evaluate
 import report
 import visualize
 from chat_app import TextGenerator
-from tests.specialist_support import DATA_DIR, train_tiny
+from tests.specialist_support import DATA_DIR, FAIRY_TALES_CORPUS, FAIRY_TALES_DATA_DIR, train_tiny
 
 matplotlib.use("Agg")
 
@@ -51,6 +51,7 @@ class SpecialistEvaluationTests(unittest.TestCase):
             [(item["question"], item["reference"], item["source"]) for item in self.saved["answers"]],
             [(pair["question"], pair["answer"], pair["source"]) for pair in pairs],
         )
+        self.assertNotIn("summary", self.saved)
 
     def test_answers_use_the_fixed_generation_settings(self):
         self.assertEqual(evaluate.ANSWER_SETTINGS, {"top_k": 1, "temperature": 0.2, "max_new_tokens": 128})
@@ -77,6 +78,137 @@ class SpecialistEvaluationTests(unittest.TestCase):
         page = (self.root / "report.html").read_text(encoding="utf-8")
         self.assertIn("nested_gravity_specialist_qa", page)
         self.assertNotIn("beste Copy-Messung", page)
+
+
+class FairyTalesEvaluationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.root = Path(temporary.name)
+        cls.checkpoint = train_tiny(cls.root, data_dir=FAIRY_TALES_DATA_DIR, corpus=FAIRY_TALES_CORPUS)
+
+    def test_verdicts_and_summary_counts_cover_hits_confusions_mixed_abstentions_and_other_errors(self):
+        pairs = [json.loads(line) for line in (FAIRY_TALES_DATA_DIR / "test.jsonl").read_text(encoding="utf-8").splitlines()]
+        scripted = [
+            ("Die gute Fee.", "correct"),
+            ("Der Wolf.", "cross_story_confusion"),
+            ("Im Schloss und im Wald.", "cross_story_confusion"),
+            ("Das weiß ich nicht.", "false_abstention"),
+            ("Die Stiefmutter.", "other_error"),
+            ("Das weiß ich nicht.", "correct_abstention"),
+            ("Kuchen und Wein.", "cross_story_confusion"),
+            ("Der Jäger.", "correct"),
+            ("Die Stiefmutter.", "cross_story_confusion"),
+            ("Das weiß ich nicht.", "false_abstention"),
+            ("Unklare Ausgabe.", "other_error"),
+            ("Kuchen und Wein.", "correct"),
+            ("Das weiß ich nicht, vielleicht aus einem Kürbis.", "cross_story_confusion"),
+            ("Der Jäger.", "other_error"),
+        ]
+        by_question = {pair["question"]: output for pair, (output, _) in zip(pairs, scripted)}
+
+        with mock.patch.object(TextGenerator, "generate", autospec=True, side_effect=lambda _self, q: by_question[q]):
+            printed = json.loads(
+                run(evaluate, "--checkpoint", str(self.checkpoint), "--task", "specialist", "--split", "test")
+            )
+
+        path = self.root / "metrics" / "nested_gravity_specialist_qa_test_evaluation.json"
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(printed, saved)
+        self.assertEqual(len(saved["answers"]), 14)
+
+        for item, pair, (expected_output, expected_verdict) in zip(saved["answers"], pairs, scripted):
+            self.assertEqual(item["story"], pair["story"])
+            self.assertEqual(item["question"], pair["question"])
+            self.assertEqual(item["reference"], pair["answer"])
+            self.assertEqual(item["source"], pair["source"])
+            self.assertEqual(item["answer"], expected_output)
+            self.assertEqual(item["verdict"], expected_verdict)
+
+        self.assertEqual(
+            saved["summary"]["overall"],
+            {
+                "total": 14,
+                "correct_facts": 3,
+                "correct_abstentions": 1,
+                "cross_story_confusions": 5,
+                "false_abstentions": 2,
+                "other_errors": 3,
+                "answerable": {
+                    "total": 10,
+                    "correct": 3,
+                    "cross_story_confusion": 3,
+                    "false_abstention": 2,
+                    "other_error": 2,
+                },
+                "unanswerable": {
+                    "total": 4,
+                    "correct_abstention": 1,
+                    "cross_story_confusion": 2,
+                    "other_error": 1,
+                },
+            },
+        )
+        self.assertEqual(
+            saved["summary"]["by_story"]["Cinderella"],
+            {
+                "total": 7,
+                "correct_facts": 1,
+                "correct_abstentions": 1,
+                "cross_story_confusions": 3,
+                "false_abstentions": 1,
+                "other_errors": 1,
+                "answerable": {
+                    "total": 5,
+                    "correct": 1,
+                    "cross_story_confusion": 2,
+                    "false_abstention": 1,
+                    "other_error": 1,
+                },
+                "unanswerable": {
+                    "total": 2,
+                    "correct_abstention": 1,
+                    "cross_story_confusion": 1,
+                    "other_error": 0,
+                },
+            },
+        )
+        self.assertEqual(
+            saved["summary"]["by_story"]["Rotkäppchen"],
+            {
+                "total": 7,
+                "correct_facts": 2,
+                "correct_abstentions": 0,
+                "cross_story_confusions": 2,
+                "false_abstentions": 1,
+                "other_errors": 2,
+                "answerable": {
+                    "total": 5,
+                    "correct": 2,
+                    "cross_story_confusion": 1,
+                    "false_abstention": 1,
+                    "other_error": 1,
+                },
+                "unanswerable": {
+                    "total": 2,
+                    "correct_abstention": 0,
+                    "cross_story_confusion": 1,
+                    "other_error": 1,
+                },
+            },
+        )
+
+    def test_reloaded_chat_matches_all_fairy_tales_evaluation_answers(self):
+        with mock.patch.dict(evaluate.ANSWER_SETTINGS, max_new_tokens=6):
+            report_data = json.loads(
+                run(evaluate, "--checkpoint", str(self.checkpoint), "--task", "specialist", "--split", "test")
+            )
+
+        chat = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=6, top_k=1)
+        self.assertEqual(len(report_data["answers"]), 14)
+        for item in report_data["answers"]:
+            self.assertEqual(chat.generate(item["question"]), item["answer"])
 
 
 class TextEvaluationCompatibilityTests(unittest.TestCase):

@@ -2,17 +2,95 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
+from typing import Any, Iterable
 
 import torch
 
 from chat_app import TextGenerator
 from config import ExperimentConfig, save_json, set_seed
+from data.specialist import normalize_question
 from train import experiment_name, load_dataset, make_model, sequence_metrics, train_or_eval_epoch
 
 
 # The fixed generation settings of the specialist success criteria.
 ANSWER_SETTINGS = {"top_k": 1, "temperature": 0.2, "max_new_tokens": 128}
+
+
+def _contains_marker(normalized_text: str, markers: Iterable[str]) -> bool:
+    for marker in markers:
+        normalized_marker = normalize_question(marker)
+        if normalized_marker and re.search(rf"(?<!\w){re.escape(normalized_marker)}(?!\w)", normalized_text):
+            return True
+    return False
+
+
+def judge_answer(pair: dict[str, str], answer: str, rubric: dict[str, Any]) -> str:
+    """Classify one generated answer using the pre-training rubric.
+
+    Unambiguous facts from the other story always take precedence, even in mixed
+    answers. Abstentions count as a hit only on unanswerable counter-questions.
+    """
+    normalized = normalize_question(answer)
+    story = pair["story"]
+    fact = pair["fact"]
+    is_unanswerable = fact.startswith("unknown")
+
+    foreign_markers: list[str] = []
+    for other_story, markers in rubric["story_markers"].items():
+        if other_story != story:
+            foreign_markers.extend(markers)
+    if not is_unanswerable:
+        foreign_markers.extend(rubric["stories"][story][fact]["foreign"])
+
+    if _contains_marker(normalized, foreign_markers):
+        return "cross_story_confusion"
+
+    is_abstention = _contains_marker(normalized, rubric["abstention_markers"])
+    if is_unanswerable:
+        return "correct_abstention" if is_abstention else "other_error"
+    if is_abstention:
+        return "false_abstention"
+    if _contains_marker(normalized, rubric["stories"][story][fact]["expected"]):
+        return "correct"
+    return "other_error"
+
+
+def _summarize_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
+    answerable = [item for item in items if item["question_type"] == "answerable"]
+    unanswerable = [item for item in items if item["question_type"] == "unanswerable"]
+    return {
+        "total": len(items),
+        "correct_facts": sum(item["verdict"] == "correct" for item in answerable),
+        "correct_abstentions": sum(item["verdict"] == "correct_abstention" for item in unanswerable),
+        "cross_story_confusions": sum(item["verdict"] == "cross_story_confusion" for item in items),
+        "false_abstentions": sum(item["verdict"] == "false_abstention" for item in answerable),
+        "other_errors": sum(item["verdict"] == "other_error" for item in items),
+        "answerable": {
+            "total": len(answerable),
+            "correct": sum(item["verdict"] == "correct" for item in answerable),
+            "cross_story_confusion": sum(item["verdict"] == "cross_story_confusion" for item in answerable),
+            "false_abstention": sum(item["verdict"] == "false_abstention" for item in answerable),
+            "other_error": sum(item["verdict"] == "other_error" for item in answerable),
+        },
+        "unanswerable": {
+            "total": len(unanswerable),
+            "correct_abstention": sum(item["verdict"] == "correct_abstention" for item in unanswerable),
+            "cross_story_confusion": sum(item["verdict"] == "cross_story_confusion" for item in unanswerable),
+            "other_error": sum(item["verdict"] == "other_error" for item in unanswerable),
+        },
+    }
+
+
+def summarize_verdicts(answers: list[dict[str, Any]], story_names: Iterable[str]) -> dict[str, Any]:
+    return {
+        "overall": _summarize_bucket(answers),
+        "by_story": {
+            story: _summarize_bucket([item for item in answers if item["story"] == story])
+            for story in story_names
+        },
+    }
 
 
 def evaluate_answers(checkpoint: str, model: torch.nn.Module, dataset, split: str) -> dict:
@@ -23,6 +101,31 @@ def evaluate_answers(checkpoint: str, model: torch.nn.Module, dataset, split: st
             model(batch["inputs"]), batch["targets"], batch["target_mask"], batch["targets_are_aligned"]
         )
     generator = TextGenerator(Path(checkpoint), **ANSWER_SETTINGS)
+    if getattr(dataset, "story_names", ()):
+        rubric_path = Path(generator.config.specialist_data_dir) / "rubric.json"
+        rubric = json.loads(rubric_path.read_text(encoding="utf-8"))
+        answers = []
+        for pair in dataset.splits[split]:
+            output = generator.generate(pair["question"])
+            answers.append(
+                {
+                    "story": pair["story"],
+                    "fact": pair["fact"],
+                    "question_type": "unanswerable" if pair["fact"].startswith("unknown") else "answerable",
+                    "question": pair["question"],
+                    "reference": pair["answer"],
+                    "source": pair["source"],
+                    "answer": output,
+                    "verdict": judge_answer(pair, output, rubric),
+                }
+            )
+        return {
+            "loss": metrics["loss"].item(),
+            "accuracy": metrics["accuracy"],
+            "settings": ANSWER_SETTINGS,
+            "summary": summarize_verdicts(answers, dataset.story_names),
+            "answers": answers,
+        }
     answers = [
         {
             "question": pair["question"],

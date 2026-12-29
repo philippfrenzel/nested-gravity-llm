@@ -13,7 +13,7 @@ from unittest import mock
 import torch
 
 from chat_app import TextGenerator, make_handler
-from tests.specialist_support import train_tiny
+from tests.specialist_support import FAIRY_TALES_CORPUS, FAIRY_TALES_DATA_DIR, train_tiny
 
 
 class SpecialistChatTests(unittest.TestCase):
@@ -113,6 +113,7 @@ class SpecialistChatTests(unittest.TestCase):
 
         self.assertIn("Fragemodus", page)
         self.assertIn("Cinderella - Erste Erzählung", page)
+        self.assertNotIn("Rotkäppchen", page)
         self.assertNotIn("Fortsetzung", page)
         self.assertEqual(set(answer), {"completion"})
         with self.assertRaises(urllib.error.HTTPError) as rejected:
@@ -120,6 +121,59 @@ class SpecialistChatTests(unittest.TestCase):
             urllib.request.urlopen(bad)
         self.addCleanup(rejected.exception.close)
         self.assertEqual(rejected.exception.code, 400)
+
+
+class FairyTalesChatTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        cls.root = Path(temporary.name)
+        cls.checkpoint = train_tiny(cls.root, data_dir=FAIRY_TALES_DATA_DIR, corpus=FAIRY_TALES_CORPUS)
+
+    def serve(self, generator):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(generator))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}"
+
+    def test_page_describes_both_fairy_tales_and_question_hint(self):
+        generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=8, top_k=1)
+        url = self.serve(generator)
+
+        with urllib.request.urlopen(url + "/") as response:
+            page = response.read().decode("utf-8")
+
+        self.assertIn("Fragemodus", page)
+        self.assertIn("Cinderella - Erste Erzählung", page)
+        self.assertIn("Rotkäppchen - Nacherzählung", page)
+        self.assertIn("Cinderella oder Rotkäppchen", page)
+        self.assertNotIn("Fortsetzung", page)
+
+    def test_alternating_questions_over_http_are_stateless_and_pass_only_question_text(self):
+        generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=8, top_k=1)
+        url = self.serve(generator)
+        q_cinderella = "Wer leistet dem bedrängten Mädchen im Märchen Cinderella Beistand?"
+        q_rotkaeppchen = "Wer leistet dem bedrängten Mädchen im Märchen Rotkäppchen Beistand?"
+
+        def post(question):
+            request = urllib.request.Request(
+                url + "/api/generate",
+                data=json.dumps({"prompt": question}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(request) as response:
+                return json.loads(response.read())["completion"]
+
+        with mock.patch.object(generator, "generate", wraps=generator.generate) as spy:
+            first = post(q_cinderella)
+            second = post(q_rotkaeppchen)
+            third = post(q_cinderella)
+
+        self.assertEqual([call.args for call in spy.call_args_list], [(q_cinderella,), (q_rotkaeppchen,), (q_cinderella,)])
+        self.assertIsInstance(second, str)
+        self.assertEqual(first, third)
 
 
 class TextPageTests(unittest.TestCase):

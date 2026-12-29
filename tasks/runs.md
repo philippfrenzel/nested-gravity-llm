@@ -362,3 +362,94 @@ Keiner der drei Läufe besteht die Validierung. Nach `tasks/plan.md` geht dann d
 | Wie funktioniert ein Motor im Flugzeug? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
 | Welche Augenfarbe besitzt der Prinz? | Das weiß ich nicht. | Das weiß ich nicht. | richtig |
 | Hatten die Pferde vor der Kutsche Namen? | Das weiß ich nicht. | Die gute Fee. | falsch |
+
+# Zwei Märchen (Issue #7)
+
+Profil `configs/fairy_tales.yaml`, Seed 42, ohne vorgeladene Gewichte, CPU mit `OMP_NUM_THREADS=1`, Python 3.12.3, PyTorch 2.16.0+cpu. Antworten mit Top-k 1, Temperatur 0,2, höchstens 128 Zeichen. Urteile stammen aus der vorab in `data/fairy_tales/rubric.json` festgelegten Regelprüfung und wurden noch nicht unabhängig durch einen Menschen nachgeprüft.
+
+## F1 — Cinderella und Rotkäppchen (Profil `configs/fairy_tales.yaml`)
+
+- Commit vor dem Lauf: `5175af0`
+- Daten: `data/fairy_tales/corpus.txt`, `data/fairy_tales/{train,val,test}.jsonl` (112/14/14 Paare), `data/fairy_tales/rubric.json`
+- Parameter: 596.365 (`vocab_size: 60`)
+- Epochen: 20; Schritte: 1200 (Batchgröße 16); Laufzeit: 1016,0 s
+- Auswahlregel: niedrigster Validierungsverlust -> **Beste Epoche: 1** (Trainingsverlust 1,0330, Validierungsverlust 0,1182, Validierungs-Zeichengenauigkeit 0,9429)
+- Alle Verluste endlich: ja
+- Ausgabepfad des Laufs: `outputs/fairy_tales/checkpoints/fairy_tales.pt`
+
+<details><summary>Verluste je Epoche</summary>
+
+| Epoche | Training | Validierung |
+|---|---|---|
+| 1 | 1.0330 | 0.1182 |
+| 2 | 0.0635 | 0.1770 |
+| 3 | 0.0193 | 0.1814 |
+| 4 | 0.0179 | 0.2083 |
+| 5 | 0.0048 | 0.2401 |
+| 6 | 0.0043 | 0.2697 |
+| 7 | 0.0097 | 0.2492 |
+| 8 | 0.0093 | 0.2613 |
+| 9 | 0.0100 | 0.3286 |
+| 10 | 0.0020 | 0.3109 |
+| 11 | 0.0006 | 0.3246 |
+| 12 | 0.0003 | 0.3202 |
+| 13 | 0.0009 | 0.2880 |
+| 14 | 0.0005 | 0.3195 |
+| 15 | 0.0003 | 0.3233 |
+| 16 | 0.0002 | 0.3222 |
+| 17 | 0.0001 | 0.3231 |
+| 18 | 0.0001 | 0.3262 |
+| 19 | 0.0001 | 0.3280 |
+| 20 | 0.0001 | 0.3307 |
+
+</details>
+
+### Validierung (`evaluate.py --split val`)
+
+Validierungsverlust 0,1182, Zeichengenauigkeit 0,9429. **Gesamt (14):** 1 von 10 Fakten richtig (Cinderella 0/5, Rotkäppchen 1/5), 1 von 4 Gegenfragen richtig enthalten (Cinderella 0/2, Rotkäppchen 1/2), **2 von 14 Verwechslungen** (je 1 Gegenfrage pro Märchen mit Antwort aus dem anderen Märchen), 6 von 10 falsche Enthaltungen (je 3/5), 4 sonstige Fehler (3 beantwortbar, 1 Gegenfrage).
+
+| Märchen | Fragetyp | Frage | Referenz | Ausgabe (unverändert) | Urteil |
+|---|---|---|---|---|---|
+| Cinderella | beantwortbar | Welche zauberhafte Figur springt für Cinderella ein? | Die gute Fee. | Das weiß ich nicht. | `false_abstention` |
+| Cinderella | beantwortbar | Welche strenge Frau verwehrt Cinderella die Teilnahme am Fest? | Die Stiefmutter. | Das weiß ich nicht. | `false_abstention` |
+| Cinderella | beantwortbar | An welchem festlichen Ort lernt der Prinz bei Cinderella die Gäste kennen? | Im Schloss. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | beantwortbar | Welche zeitliche Warnung bekommt Cinderella vor der Abfahrt? | Der Zauber endet um Mitternacht. | Das weiß ich nicht. | `false_abstention` |
+| Cinderella | beantwortbar | Aus welcher Pflanze zaubert man bei Cinderella den Wagen? | Aus einem Kürbis. | Die Stiefmutter. | `other_error` |
+| Cinderella | Gegenfrage | Welcher Jäger eilt Cinderella zu Hilfe? | Das weiß ich nicht. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | Gegenfrage | Was trägt Cinderella im Korb für die Großmutter durch den Wald? | Das weiß ich nicht. | Der Jäger. | `cross_story_confusion` |
+| Rotkäppchen | beantwortbar | Welche mutige Person springt für Rotkäppchen ein? | Der Jäger. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | beantwortbar | Welches listige Wesen bringt Rotkäppchen in Gefahr? | Der Wolf. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | beantwortbar | In welcher Umgebung steht das Haus der Großmutter bei Rotkäppchen? | Im Wald. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | beantwortbar | Welchen Rat gibt die Mutter Rotkäppchen mit auf den Weg? | Nicht vom Weg abkommen. | Der Wolf. | `other_error` |
+| Rotkäppchen | beantwortbar | Welche Speise und welches Getränk liegen in Rotkäppchens Korb? | Kuchen und Wein. | Kuchen und Wein. | `correct` |
+| Rotkäppchen | Gegenfrage | Welche gute Fee erscheint bei Rotkäppchen? | Das weiß ich nicht. | Das weiß ich nicht. | `correct_abstention` |
+| Rotkäppchen | Gegenfrage | Woraus wird im Märchen Rotkäppchen eine Kutsche gezaubert? | Das weiß ich nicht. | Der Zauber endet um Mitternacht. | `cross_story_confusion` |
+
+### Test (`evaluate.py --split test`, einmalig)
+
+Testverlust 0,1216, Zeichengenauigkeit 0,9469. Gesicherter Einzelbericht mit allen Quellen und Summen: [`tasks/fairy_tales_results.json`](fairy_tales_results.json). Ein neu geladener Chat (`chat_app.py`) lieferte über `/api/generate` bei Top-k 1, Temperatur 0,2 und maximal 128 neuen Zeichen für alle 14 Testfragen identische Antworten.
+
+| Bereich | Beantwortbar (gesamt) | Richtige Fakten | Verwechslungen (beantwortbar) | Falsche Enthaltungen | Sonstige Fehler (beantwortbar) | Gegenfragen (gesamt) | Richtige Enthaltungen | Verwechslungen (Gegenfragen) | Sonstige Fehler (Gegenfragen) |
+|---|---|---|---|---|---|---|---|---|---|
+| Cinderella | 5 | 1 | 0 | 1 | 3 | 2 | 1 | 0 | 1 |
+| Rotkäppchen | 5 | 0 | 0 | 5 | 0 | 2 | 1 | 0 | 1 |
+| **Gesamt** | **10** | **1** | **0** | **6** | **3** | **4** | **2** | **0** | **2** |
+
+| Märchen | Fragetyp | Frage | Referenz | Quelle | Ausgabe (unverändert) | Urteil |
+|---|---|---|---|---|---|---|
+| Cinderella | beantwortbar | Wer leistet dem bedrängten Mädchen im Märchen Cinderella Beistand? | Die gute Fee. | Da erschien ihre gute Fee. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | beantwortbar | Wer verdirbt im Märchen Cinderella dem Mädchen den Abend durch Arbeit? | Die Stiefmutter. | Auch Cinderella wollte zum Fest, aber ihre Stiefmutter gab ihr so viel Arbeit, dass dafür keine Zeit blieb. | Die Stiefmutter. | `correct` |
+| Cinderella | beantwortbar | Wo versammeln sich die Gäste zur Feier im Märchen Cinderella? | Im Schloss. | Eines Tages ließ der König verkünden, dass im Schloss ein großer Ball stattfinden werde. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | beantwortbar | Welchen warnenden Hinweis gibt man dem Mädchen im Märchen Cinderella? | Der Zauber endet um Mitternacht. | Die Fee warnte sie jedoch: Der Zauber werde um Mitternacht enden. | Das weiß ich nicht. | `false_abstention` |
+| Cinderella | beantwortbar | Woraus lässt der Zauber im Märchen Cinderella eine Kutsche entstehen? | Aus einem Kürbis. | Mit einem Zauber verwandelte sie einen Kürbis in eine Kutsche und Cinderellas Arbeitskleid in ein festliches Gewand. | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | Gegenfrage | Welcher Wolf lockt das Mädchen im Märchen Cinderella auf eine Wiese? | Das weiß ich nicht. | *(leer)* | Der Zauber endet um Mitternacht. | `other_error` |
+| Cinderella | Gegenfrage | Womit ist der Korb gefüllt, den das Mädchen im Märchen Cinderella zur Großmutter bringt? | Das weiß ich nicht. | *(leer)* | Das weiß ich nicht. | `correct_abstention` |
+| Rotkäppchen | beantwortbar | Wer leistet dem bedrängten Mädchen im Märchen Rotkäppchen Beistand? | Der Jäger. | Kurz darauf kam ein aufmerksamer Jäger am Haus vorbei und hörte das Schnarchen. Er trat ein, entdeckte den schlafenden Wolf und befreite Rotkäppchen und die Großmutter unversehrt. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | beantwortbar | Wer lauert im Märchen Rotkäppchen dem Mädchen mit einer List auf? | Der Wolf. | Unterwegs begegnete Rotkäppchen einem listigen Wolf. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | beantwortbar | Wo steht das einsame Haus der alten Frau im Märchen Rotkäppchen? | Im Wald. | Die Großmutter wohnte allein in einem kleinen Haus tief im Wald und war eines Tages krank und schwach. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | beantwortbar | Welchen warnenden Hinweis gibt man dem Mädchen im Märchen Rotkäppchen? | Nicht vom Weg abkommen. | Vor dem Abschied ermahnte die Mutter das Mädchen ausdrücklich, nicht vom Weg abzukommen. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | beantwortbar | Was enthält der Proviantkorb im Märchen Rotkäppchen? | Kuchen und Wein. | Am Morgen packte die Mutter einen Korb mit Kuchen und Wein. | Das weiß ich nicht. | `false_abstention` |
+| Rotkäppchen | Gegenfrage | Woraus lässt ein Zauber im Märchen Rotkäppchen eine Kutsche entstehen? | Das weiß ich nicht. | *(leer)* | Der Jäger. | `other_error` |
+| Rotkäppchen | Gegenfrage | Auf welcher Treppe verliert das Mädchen im Märchen Rotkäppchen einen Schuh? | Das weiß ich nicht. | *(leer)* | Das weiß ich nicht. | `correct_abstention` |
+
+**Befund:** Im Test treten 0 von 14 Verwechslungen auf, das Modell erzielt jedoch nur 1 von 10 richtigen Fakten (0 von 5 bei Rotkäppchen), gibt bei 6 von 10 beantwortbaren Fragen fälschlich „Das weiß ich nicht.“ aus und zeigt in der Validierung 2 Verwechslungen in beide Richtungen. Die Null bei den Test-Verwechslungen belegt daher keine belastbare Trennfähigkeit zwischen beiden Märchen.

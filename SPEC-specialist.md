@@ -71,3 +71,17 @@ Mit `unittest` unter `tests/` Datentrennung, fehlende Dateien, Budget, kausale Z
 ## Open Questions
 
 Q1 bis Q5 wurden mit den Standardantworten (jeweils A) freigegeben, siehe Assumptions. Offen ist, ob ein neuer Versuch ein größeres Budget, eine andere Auswahlregel, andere Daten oder ein vortrainiertes Modell nutzen darf. Er bräuchte neue Testfragen. Die 14 Einzelurteile des Tests hat noch kein Mensch geprüft. Issue #5 nennt keine abhängigen Issues.
+
+## Erweiterung für zwei Märchen (Issue #7)
+
+Das separate Profil `configs/fairy_tales.yaml` prüft mit unveränderter Modellarchitektur, unverändertem Zeichen-Encoding und unverändertem zustandslosem Chat-Generierungspfad (kein neues ADR), ob ein gemeinsamer Spezialisten-Checkpoint Antworten auf das jeweils erfragte Märchen beschränkt. Bestehende Profile (`configs/specialist.yaml`, `data/specialist/` mit vier Feldern) und frühere Ergebnisse bleiben unverändert erhalten.
+
+- **Quellenbindung:** `data/fairy_tales/corpus.txt` trennt die unveränderte erste Erzählung („Cinderella - Erste Erzählung“) und eine eigene deutsche Nacherzählung („Rotkäppchen - Nacherzählung“) über eindeutige Überschriften. `data/specialist.py` prüft für mehrteilige Korpora das Pflichtfeld `story`, die eindeutige Nennung genau dieses Märchennamens in der Frage (ohne den Namen des anderen Märchens) und ein wörtliches Zitat (`source`) ausschließlich im zugehörigen Abschnitt. Unbeantwortbare Fragen (`fact` mit Präfix `unknown`) haben weiterhin eine leere Quelle und die Antwort „Das weiß ich nicht.“.
+- **Splits und Prüfpaare:** `data/fairy_tales/{train,val,test}.jsonl` umfassen 112/14/14 Paare. Je Märchen und Split gibt es fünf unterscheidbare Fakten mit 8/1/1 Formulierungen (vier direkt vergleichbare Kategorien mit paarweise verschiedenen Referenzen plus ein märchenspezifischer Fakt) sowie 16/2/2 Gegenfragen (`unknown_cross`), deren abgefragter Sachverhalt im Zielmärchen nicht vorkommt, im anderen Märchen jedoch belegt ist. Alle normalisierten Fragen (`normalize_question`) sind über sämtliche Splits disjunkt, alle Fragen bleiben innerhalb der Chatgrenze von 128 Zeichen und des Trainings-Zeicheninventars.
+- **Bewertungsregeln und Urteile:** `data/fairy_tales/rubric.json` legt vor dem Training je Märchen und Fakt erwartete sowie eindeutig fremde Merkmale und Enthaltungsformeln fest. `evaluate.py` klassifiziert nur für mehrteilige Profile die unveränderte erste Ausgabe nach der Generierung:
+  - `cross_story_confusion`: eindeutiges Merkmal des jeweils anderen Märchens; hat auch in gemischten Antworten Vorrang.
+  - `correct`: erwarteter Fakt bei beantwortbarer Frage ohne fremde Merkmale.
+  - `correct_abstention`: Enthaltung bei Gegenfrage ohne fremde Merkmale.
+  - `false_abstention`: Enthaltung bei beantwortbarer Frage (zählt als Fehler).
+  - `other_error`: sonstige Fehler (z. B. falscher Fakt aus demselben Märchen, Antwort aus dem Zielmärchen auf eine Gegenfrage oder unklare Ausgabe).
+- **Bericht und Befund:** Der JSON-Bericht speichert je Fall Märchen, Fakt, Fragetyp, Frage, Referenz, Quelle, unveränderte Ausgabe und Urteil sowie Fallzahlen gesamt und je Märchen/Fragetyp. Der gesicherte Testbericht liegt in [tasks/fairy_tales_results.json](tasks/fairy_tales_results.json), die Laufdaten in [tasks/runs.md](tasks/runs.md) und die Zusammenfassung in [README.md](README.md#zwei-märchen-in-einem-spezialisten-issue-7). Ohne richtige Fakten belegt auch eine Verwechslungszahl von null keine Trennfähigkeit.

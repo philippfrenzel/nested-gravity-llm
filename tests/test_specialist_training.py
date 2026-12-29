@@ -10,11 +10,20 @@ from types import SimpleNamespace
 
 import torch
 
+from chat_app import TextGenerator
 from config import build_config, set_seed
-from tests.specialist_support import CORPUS, DATA_DIR, ROOT, train_tiny
+from tests.specialist_support import (
+    CORPUS,
+    DATA_DIR,
+    FAIRY_TALES_CORPUS,
+    FAIRY_TALES_DATA_DIR,
+    ROOT,
+    train_tiny,
+)
 from train import load_dataset, make_model
 
 PROFILE = ROOT / "configs" / "specialist.yaml"
+FAIRY_TALES_PROFILE = ROOT / "configs" / "fairy_tales.yaml"
 
 
 class SpecialistProfileTests(unittest.TestCase):
@@ -85,6 +94,44 @@ class SpecialistRunTests(unittest.TestCase):
         for step in (0, 3):
             self.assertEqual(get_batch(config, "val", step, dataset)["inputs"].shape[0], 14)
         self.assertEqual(get_batch(config, "train", 0, dataset, epoch=1)["inputs"].shape[0], 16)
+
+
+class FairyTalesTrainingTests(unittest.TestCase):
+    def test_fairy_tales_profile_stays_within_the_budget(self):
+        config = build_config(SimpleNamespace(config=str(FAIRY_TALES_PROFILE)))
+        self.assertEqual(config.task, "specialist")
+        self.assertEqual(config.seed, 42)
+        self.assertEqual(config.output_root, "outputs/fairy_tales")
+        self.assertEqual(config.text_path, "data/fairy_tales/corpus.txt")
+        self.assertEqual(config.specialist_data_dir, "data/fairy_tales")
+
+        config.text_path = str(FAIRY_TALES_CORPUS)
+        config.specialist_data_dir = str(FAIRY_TALES_DATA_DIR)
+        config.vocab_size = load_dataset(config, ("train",)).vocab_size
+        parameters = sum(parameter.numel() for parameter in make_model(config).parameters())
+
+        self.assertLessEqual(parameters, 1_000_000)
+        self.assertLessEqual(config.epochs * config.steps_per_epoch, 1200)
+        self.assertLessEqual(config.batch_size, 16)
+
+    def test_short_fairy_tales_run_trains_without_test_split_and_reloads_for_both_stories(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        data_dir = root / "fairy_tales"
+        shutil.copytree(FAIRY_TALES_DATA_DIR, data_dir)
+        (data_dir / "test.jsonl").unlink()
+
+        checkpoint = train_tiny(root / "out", data_dir=data_dir, corpus=FAIRY_TALES_CORPUS)
+        generator = TextGenerator(checkpoint, temperature=0.2, max_new_tokens=6, top_k=1)
+
+        self.assertEqual(generator.dataset.story_names, ("Cinderella", "Rotkäppchen"))
+        cinderella_tokens = generator.dataset.encode_question("Wer hilft dem Mädchen im Märchen Cinderella?")
+        rotkaeppchen_tokens = generator.dataset.encode_question("Wer hilft dem Mädchen im Märchen Rotkäppchen?")
+        self.assertEqual(cinderella_tokens[-1], generator.dataset.separator_id)
+        self.assertEqual(rotkaeppchen_tokens[-1], generator.dataset.separator_id)
+        self.assertIsInstance(generator.generate("Wer hilft dem Mädchen im Märchen Cinderella?"), str)
+        self.assertIsInstance(generator.generate("Wer hilft dem Mädchen im Märchen Rotkäppchen?"), str)
 
 
 if __name__ == "__main__":
