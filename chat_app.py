@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -99,12 +100,28 @@ SPECIALIST_TEXTS = {
 }
 
 
-def page_for(task: str) -> str:
-    """The HTML page for a checkpoint of the given task."""
+def page_for(task: str, story_headings: dict[str, str] | None = None) -> str:
+    """The HTML page for a checkpoint of the given task and loaded story scope."""
     page = PAGE
-    if task == "specialist":
-        for old, new in SPECIALIST_TEXTS.items():
-            page = page.replace(old, new)
+    if task != "specialist":
+        return page
+    if story_headings and len(story_headings) >= 2:
+        titles = " und ".join(f"„{html.escape(title)}“" for title in story_headings.values())
+        names = " oder ".join(html.escape(name) for name in story_headings.keys())
+        replacements = {
+            "Zeichenbasierte Fortsetzung mit dem trainierten Textmodell.": (
+                f"Fragemodus. Wissensbereich: Figuren und Handlung aus {titles}. "
+                f"Nenne das gewünschte Märchen ({names}) eindeutig in der Frage. "
+                "Jede Frage wird für sich beantwortet."
+            ),
+            'aria-label="Nachricht" placeholder="Schreibe einen Anfang ..."': (
+                f'aria-label="Frage" placeholder="Stelle eine Frage zu {names} ..."'
+            ),
+        }
+    else:
+        replacements = SPECIALIST_TEXTS
+    for old, new in replacements.items():
+        page = page.replace(old, new)
     return page
 
 
@@ -203,7 +220,8 @@ def make_handler(generator: TextGenerator) -> type[BaseHTTPRequestHandler]:
             if self.path != "/":
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
-            page = page_for(generator.config.task).encode("utf-8")
+            headings = generator.dataset.story_headings if generator.dataset is not None else None
+            page = page_for(generator.config.task, headings).encode("utf-8")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
