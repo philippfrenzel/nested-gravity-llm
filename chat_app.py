@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -125,6 +126,16 @@ def page_for(task: str, story_headings: dict[str, str] | None = None) -> str:
     return page
 
 
+_UNSET: Any = object()
+SUPPORTED_CONTEXT_KEYS = frozenset({"allowed_characters", "max_new_tokens"})
+
+
+@dataclass(frozen=True)
+class _GenerationRules:
+    allowed_token_ids: frozenset[int] | None = None
+    max_new_tokens: int | None = None
+
+
 class TextGenerator:
     """Loads a text or specialist checkpoint and answers one prompt at a time."""
 
@@ -158,9 +169,43 @@ class TextGenerator:
         if vocab_size != self.config.vocab_size:
             raise ValueError("Tokenizer vocabulary does not match the checkpoint. Check text_path in its configuration.")
 
+    def _parse_context(self, context: Any) -> _GenerationRules:
+        """Validate optional per-request generation rules without mutating generator state."""
+        if context is _UNSET:
+            return _GenerationRules()
+        if not isinstance(context, dict):
+            raise ValueError("Context must be a JSON object.")
+        if not context:
+            raise ValueError("Context must specify at least one supported rule.")
+        unknown_keys = sorted(str(key) for key in context if key not in SUPPORTED_CONTEXT_KEYS)
+        if unknown_keys:
+            raise ValueError(f"Unsupported context keys: {', '.join(unknown_keys)}")
+
+        allowed_token_ids: frozenset[int] | None = None
+        if "allowed_characters" in context:
+            allowed_characters = context["allowed_characters"]
+            if not isinstance(allowed_characters, str) or not allowed_characters:
+                raise ValueError("Context 'allowed_characters' must be a non-empty string.")
+            unknown_chars = sorted(set(allowed_characters) - set(self.tokenizer.vocab))
+            if unknown_chars:
+                raise ValueError(
+                    f"Context 'allowed_characters' contains unsupported characters: {''.join(unknown_chars)!r}"
+                )
+            allowed_token_ids = frozenset(self.tokenizer.encode(allowed_characters))
+
+        max_new_tokens: int | None = None
+        if "max_new_tokens" in context:
+            requested_limit = context["max_new_tokens"]
+            if isinstance(requested_limit, bool) or not isinstance(requested_limit, int) or requested_limit <= 0:
+                raise ValueError("Context 'max_new_tokens' must be a positive integer.")
+            max_new_tokens = requested_limit
+
+        return _GenerationRules(allowed_token_ids=allowed_token_ids, max_new_tokens=max_new_tokens)
+
     @torch.inference_mode()
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, context: Any = _UNSET) -> str:
         """The continuation of a text prompt, or the answer to a specialist question."""
+        _rules = self._parse_context(context)
         if self.dataset is not None:
             return self._answer(prompt)
         if not prompt:

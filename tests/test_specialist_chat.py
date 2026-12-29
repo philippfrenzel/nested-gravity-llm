@@ -89,6 +89,43 @@ class SpecialistChatTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Frage"):
             generator.generate("")
 
+    def test_rejects_invalid_context_before_calling_model(self):
+        generator = self.generator()
+        invalid_contexts = [
+            None,
+            "Ja.",
+            ["Ja."],
+            2,
+            False,
+            {},
+            {"topic": "Cinderella"},
+            {"allowed_characters": ""},
+            {"allowed_characters": None},
+            {"allowed_characters": ["J", "a"]},
+            {"allowed_characters": "Ja§"},
+            {"max_new_tokens": None},
+            {"max_new_tokens": True},
+            {"max_new_tokens": False},
+            {"max_new_tokens": 0},
+            {"max_new_tokens": -1},
+            {"max_new_tokens": 1.5},
+            {"max_new_tokens": 2.0},
+            {"max_new_tokens": "2"},
+            {"allowed_characters": "Ja.", "max_new_tokens": 0},
+            {"allowed_characters": "", "max_new_tokens": 2},
+            {"allowed_characters": "Ja§", "max_new_tokens": 2},
+            {"allowed_characters": "Ja.", "unknown": True},
+        ]
+        model_spy = mock.Mock(side_effect=AssertionError("model must not be called for invalid context"))
+
+        with mock.patch.object(generator, "model", model_spy):
+            for bad_context in invalid_contexts:
+                with self.subTest(context=bad_context):
+                    with self.assertRaises(ValueError):
+                        generator.generate("Wer?", context=bad_context)
+
+        model_spy.assert_not_called()
+
     def test_changed_training_data_is_rejected(self):
         payload = torch.load(self.checkpoint, map_location="cpu", weights_only=True)
         payload["vocab"] = [*payload["vocab"][:-1], "§"]

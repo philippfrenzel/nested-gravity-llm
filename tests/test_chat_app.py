@@ -92,6 +92,42 @@ class ChatApplicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported characters"):
             generator.generate("hello @")
 
+    def test_rejects_invalid_context_before_calling_model(self):
+        generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=4, top_k=1)
+        invalid_contexts = [
+            None,
+            "Der",
+            ["Der"],
+            4,
+            True,
+            {},
+            {"unknown": 1},
+            {"allowed_characters": ""},
+            {"allowed_characters": None},
+            {"allowed_characters": ["D", "e"]},
+            {"allowed_characters": "Der@"},
+            {"max_new_tokens": None},
+            {"max_new_tokens": True},
+            {"max_new_tokens": False},
+            {"max_new_tokens": 0},
+            {"max_new_tokens": -3},
+            {"max_new_tokens": 1.5},
+            {"max_new_tokens": 2.0},
+            {"max_new_tokens": "2"},
+            {"allowed_characters": "Der ", "max_new_tokens": 0},
+            {"allowed_characters": "Der@", "max_new_tokens": 2},
+            {"max_new_tokens": 2, "extra": "x"},
+        ]
+        model_spy = mock.Mock(side_effect=AssertionError("model must not be called for invalid context"))
+
+        with mock.patch.object(generator, "model", model_spy):
+            for bad_context in invalid_contexts:
+                with self.subTest(context=bad_context):
+                    with self.assertRaises(ValueError):
+                        generator.generate("Der ", context=bad_context)
+
+        model_spy.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
