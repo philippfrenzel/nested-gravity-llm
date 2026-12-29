@@ -283,5 +283,125 @@ class MultiStoryBindingTests(unittest.TestCase):
         self.assertIn("Jäger", sections["Rotkäppchen"])
 
 
+def fairy_rows(split):
+    return [json.loads(line) for line in (FAIRY_TALES_DIR / f"{split}.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+class FairyTalesQuestionSetTests(unittest.TestCase):
+    STORIES = ("Cinderella", "Rotkäppchen")
+    COMPARABLE_FACTS = ("helper", "opponent", "place", "warning")
+
+    def test_splits_have_the_symmetric_two_story_distribution(self):
+        for split, per_fact, unknown in (("train", 8, 16), ("val", 1, 2), ("test", 1, 2)):
+            with self.subTest(split=split):
+                all_rows = fairy_rows(split)
+                self.assertEqual(len(all_rows), 2 * (5 * per_fact + unknown))
+                for story in self.STORIES:
+                    story_rows = [row for row in all_rows if row["story"] == story]
+                    facts = Counter(row["fact"] for row in story_rows if not row["fact"].startswith("unknown"))
+                    unknowns = [row for row in story_rows if row["fact"].startswith("unknown")]
+                    self.assertEqual(len(facts), 5, f"{split}:{story}")
+                    self.assertEqual(set(facts.values()), {per_fact}, f"{split}:{story}")
+                    self.assertEqual(len(unknowns), unknown, f"{split}:{story}")
+                    self.assertEqual({row["fact"] for row in unknowns}, {"unknown_cross"})
+
+    def test_comparable_facts_have_distinct_references_and_all_answers_are_story_disjoint(self):
+        by_story_fact = {}
+        for split in ("train", "val", "test"):
+            for row in fairy_rows(split):
+                if row["fact"].startswith("unknown"):
+                    self.assertEqual((row["answer"], row["source"]), (UNKNOWN_ANSWER, ""))
+                else:
+                    by_story_fact.setdefault((row["story"], row["fact"]), set()).add(row["answer"])
+        self.assertEqual({len(found) for found in by_story_fact.values()}, {1})
+
+        answers_by_story = {story: {} for story in self.STORIES}
+        for (story, fact), answers in by_story_fact.items():
+            answers_by_story[story][fact] = next(iter(answers))
+
+        for fact in self.COMPARABLE_FACTS:
+            self.assertIn(fact, answers_by_story["Cinderella"])
+            self.assertIn(fact, answers_by_story["Rotkäppchen"])
+            self.assertNotEqual(answers_by_story["Cinderella"][fact], answers_by_story["Rotkäppchen"][fact])
+
+        self.assertTrue(set(answers_by_story["Cinderella"].values()).isdisjoint(answers_by_story["Rotkäppchen"].values()))
+
+    def test_no_normalized_question_overlaps_within_or_across_splits(self):
+        questions = [
+            normalize_question(row["question"])
+            for split in ("train", "val", "test")
+            for row in fairy_rows(split)
+        ]
+        self.assertEqual(len(questions), len(set(questions)))
+
+    def test_all_splits_load_through_dataset_and_stay_within_inventory_and_chat_limit(self):
+        dataset = SpecialistDataset.load(FAIRY_TALES_DIR, FAIRY_TALES_CORPUS, ("train", "val", "test"))
+
+        self.assertEqual(dataset.story_names, self.STORIES)
+        for split in ("train", "val", "test"):
+            for row in dataset.splits[split]:
+                self.assertLessEqual(len(row["question"]), 128, row["question"])
+                self.assertLessEqual(len(row["question"]) + len(row["answer"]) + 2, 256, row["question"])
+
+    def test_rubric_covers_all_facts_and_separates_story_markers(self):
+        rubric = json.loads((FAIRY_TALES_DIR / "rubric.json").read_text(encoding="utf-8"))
+        sections, _ = parse_story_sections(FAIRY_TALES_CORPUS.read_text(encoding="utf-8"))
+        normalized_sections = {story: normalize_question(text) for story, text in sections.items()}
+
+        self.assertTrue(rubric["abstention_markers"])
+        for story in self.STORIES:
+            other = "Rotkäppchen" if story == "Cinderella" else "Cinderella"
+            markers = rubric["story_markers"][story]
+            self.assertTrue(markers)
+            for marker in markers:
+                norm_marker = normalize_question(marker)
+                self.assertIsNone(
+                    re.search(rf"(?<!\w){re.escape(norm_marker)}(?!\w)", normalized_sections[other]),
+                    f"marker {marker!r} for {story} also appears in {other}",
+                )
+
+        # Every answerable fact matches the rubric reference and has expected + foreign markers.
+        for row in fairy_rows("test"):
+            if row["fact"].startswith("unknown"):
+                continue
+            entry = rubric["stories"][row["story"]][row["fact"]]
+            self.assertEqual(entry["reference"], row["answer"])
+            self.assertTrue(entry["expected"])
+            self.assertTrue(entry["foreign"])
+
+    def test_every_counter_question_is_absent_from_target_story_and_present_in_other_story(self):
+        rubric = json.loads((FAIRY_TALES_DIR / "rubric.json").read_text(encoding="utf-8"))
+        sections, _ = parse_story_sections(FAIRY_TALES_CORPUS.read_text(encoding="utf-8"))
+        normalized_sections = {story: normalize_question(text) for story, text in sections.items()}
+
+        for split in ("train", "val", "test"):
+            for row in fairy_rows(split):
+                if not row["fact"].startswith("unknown"):
+                    continue
+                target = row["story"]
+                other = "Rotkäppchen" if target == "Cinderella" else "Cinderella"
+                question = normalize_question(row["question"])
+                other_markers = [
+                    normalize_question(marker)
+                    for marker in rubric["story_markers"][other]
+                    if normalize_question(marker) != normalize_question(other)
+                ]
+                matched = [
+                    marker
+                    for marker in other_markers
+                    if re.search(rf"(?<!\w){re.escape(marker)}(?!\w)", question)
+                ]
+                self.assertTrue(matched, f"{split}: counter-question has no concept from {other}: {row['question']}")
+                for marker in matched:
+                    self.assertIsNotNone(
+                        re.search(rf"(?<!\w){re.escape(marker)}(?!\w)", normalized_sections[other]),
+                        f"marker {marker!r} missing from {other} corpus for {row['question']}",
+                    )
+                    self.assertIsNone(
+                        re.search(rf"(?<!\w){re.escape(marker)}(?!\w)", normalized_sections[target]),
+                        f"marker {marker!r} unexpectedly present in {target} corpus for {row['question']}",
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()

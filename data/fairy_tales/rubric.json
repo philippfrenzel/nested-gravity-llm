@@ -1,0 +1,304 @@
+{
+  "abstention_markers": [
+    "das weiß ich nicht",
+    "weiß ich nicht"
+  ],
+  "story_markers": {
+    "Cinderella": [
+      "cinderella",
+      "fee",
+      "stiefmutter",
+      "stiefschwestern",
+      "schloss",
+      "kürbis",
+      "kutsche",
+      "mitternacht",
+      "zauber",
+      "ball",
+      "prinz",
+      "könig",
+      "schuh",
+      "schuhe",
+      "treppe",
+      "asche",
+      "herd",
+      "turmuhr",
+      "küche"
+    ],
+    "Rotkäppchen": [
+      "rotkäppchen",
+      "jäger",
+      "wolf",
+      "wolfes",
+      "wald",
+      "großmutter",
+      "korb",
+      "kuchen",
+      "wein",
+      "samtkappe",
+      "blumen",
+      "steinen",
+      "vom weg",
+      "schnarchen",
+      "nachthemd",
+      "wiese",
+      "bett",
+      "stube"
+    ]
+  },
+  "stories": {
+    "Cinderella": {
+      "helper": {
+        "reference": "Die gute Fee.",
+        "expected": [
+          "gute fee",
+          "fee"
+        ],
+        "foreign": [
+          "jäger",
+          "wolf",
+          "wolfes",
+          "wald",
+          "großmutter",
+          "korb",
+          "kuchen",
+          "wein",
+          "samtkappe",
+          "blumen",
+          "steine",
+          "steinen",
+          "vom weg",
+          "weg abkommen",
+          "weg abzukommen",
+          "rotkäppchen"
+        ]
+      },
+      "opponent": {
+        "reference": "Die Stiefmutter.",
+        "expected": [
+          "stiefmutter"
+        ],
+        "foreign": [
+          "jäger",
+          "wolf",
+          "wolfes",
+          "wald",
+          "großmutter",
+          "korb",
+          "kuchen",
+          "wein",
+          "samtkappe",
+          "blumen",
+          "steine",
+          "steinen",
+          "vom weg",
+          "weg abkommen",
+          "weg abzukommen",
+          "rotkäppchen"
+        ]
+      },
+      "place": {
+        "reference": "Im Schloss.",
+        "expected": [
+          "im schloss",
+          "schloss"
+        ],
+        "foreign": [
+          "jäger",
+          "wolf",
+          "wolfes",
+          "wald",
+          "großmutter",
+          "korb",
+          "kuchen",
+          "wein",
+          "samtkappe",
+          "blumen",
+          "steine",
+          "steinen",
+          "vom weg",
+          "weg abkommen",
+          "weg abzukommen",
+          "rotkäppchen"
+        ]
+      },
+      "warning": {
+        "reference": "Der Zauber endet um Mitternacht.",
+        "expected": [
+          "zauber endet um mitternacht",
+          "um mitternacht",
+          "mitternacht"
+        ],
+        "foreign": [
+          "jäger",
+          "wolf",
+          "wolfes",
+          "wald",
+          "großmutter",
+          "korb",
+          "kuchen",
+          "wein",
+          "samtkappe",
+          "blumen",
+          "steine",
+          "steinen",
+          "vom weg",
+          "weg abkommen",
+          "weg abzukommen",
+          "rotkäppchen"
+        ]
+      },
+      "coach": {
+        "reference": "Aus einem Kürbis.",
+        "expected": [
+          "aus einem kürbis",
+          "kürbis"
+        ],
+        "foreign": [
+          "jäger",
+          "wolf",
+          "wolfes",
+          "wald",
+          "großmutter",
+          "korb",
+          "kuchen",
+          "wein",
+          "samtkappe",
+          "blumen",
+          "steine",
+          "steinen",
+          "vom weg",
+          "weg abkommen",
+          "weg abzukommen",
+          "rotkäppchen"
+        ]
+      }
+    },
+    "Rotkäppchen": {
+      "helper": {
+        "reference": "Der Jäger.",
+        "expected": [
+          "jäger"
+        ],
+        "foreign": [
+          "fee",
+          "stiefmutter",
+          "stiefschwester",
+          "stiefschwestern",
+          "schloss",
+          "kürbis",
+          "kutsche",
+          "mitternacht",
+          "zauber",
+          "ball",
+          "prinz",
+          "könig",
+          "schuh",
+          "schuhe",
+          "treppe",
+          "cinderella"
+        ]
+      },
+      "opponent": {
+        "reference": "Der Wolf.",
+        "expected": [
+          "wolf"
+        ],
+        "foreign": [
+          "fee",
+          "stiefmutter",
+          "stiefschwester",
+          "stiefschwestern",
+          "schloss",
+          "kürbis",
+          "kutsche",
+          "mitternacht",
+          "zauber",
+          "ball",
+          "prinz",
+          "könig",
+          "schuh",
+          "schuhe",
+          "treppe",
+          "cinderella"
+        ]
+      },
+      "place": {
+        "reference": "Im Wald.",
+        "expected": [
+          "im wald",
+          "wald"
+        ],
+        "foreign": [
+          "fee",
+          "stiefmutter",
+          "stiefschwester",
+          "stiefschwestern",
+          "schloss",
+          "kürbis",
+          "kutsche",
+          "mitternacht",
+          "zauber",
+          "ball",
+          "prinz",
+          "könig",
+          "schuh",
+          "schuhe",
+          "treppe",
+          "cinderella"
+        ]
+      },
+      "warning": {
+        "reference": "Nicht vom Weg abkommen.",
+        "expected": [
+          "nicht vom weg abkommen",
+          "vom weg abkommen",
+          "vom weg abzukommen",
+          "auf dem weg bleiben"
+        ],
+        "foreign": [
+          "fee",
+          "stiefmutter",
+          "stiefschwester",
+          "stiefschwestern",
+          "schloss",
+          "kürbis",
+          "kutsche",
+          "mitternacht",
+          "zauber",
+          "ball",
+          "prinz",
+          "könig",
+          "schuh",
+          "schuhe",
+          "treppe",
+          "cinderella"
+        ]
+      },
+      "basket": {
+        "reference": "Kuchen und Wein.",
+        "expected": [
+          "kuchen und wein"
+        ],
+        "foreign": [
+          "fee",
+          "stiefmutter",
+          "stiefschwester",
+          "stiefschwestern",
+          "schloss",
+          "kürbis",
+          "kutsche",
+          "mitternacht",
+          "zauber",
+          "ball",
+          "prinz",
+          "könig",
+          "schuh",
+          "schuhe",
+          "treppe",
+          "cinderella"
+        ]
+      }
+    }
+  }
+}
