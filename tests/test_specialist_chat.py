@@ -126,6 +126,51 @@ class SpecialistChatTests(unittest.TestCase):
 
         model_spy.assert_not_called()
 
+    def test_context_max_new_tokens_bounds_specialist_answer_and_respects_existing_limits(self):
+        generator = self.generator(max_new_tokens=5)
+        forced = generator.dataset.tokenizer.encode("abcdefg")
+
+        patch_short, contexts_short = self.force(generator, forced)
+        with patch_short:
+            short = generator.generate("Wer?", context={"max_new_tokens": 2})
+
+        patch_high, contexts_high = self.force(generator, forced)
+        with patch_high:
+            capped = generator.generate("Wer?", context={"max_new_tokens": 9})
+
+        patch_default, contexts_default = self.force(generator, forced)
+        with patch_default:
+            default = generator.generate("Wer?")
+
+        self.assertEqual(short, "ab")
+        self.assertEqual(len(contexts_short), 2)
+        self.assertEqual(capped, "abcde")
+        self.assertEqual(len(contexts_high), 5)
+        self.assertEqual(default, "abcde")
+        self.assertEqual(len(contexts_default), 5)
+
+        # Question "Wer?" (4 chars) + separator = 5 tokens; max_sequence_length=8 leaves room for 3 chars.
+        tight_generator = self.generator(max_new_tokens=10)
+        with mock.patch.object(tight_generator.config, "max_sequence_length", 8):
+            patch_tight_short, contexts_tight_short = self.force(tight_generator, forced)
+            with patch_tight_short:
+                tight_short = tight_generator.generate("Wer?", context={"max_new_tokens": 2})
+
+            patch_tight_high, contexts_tight_high = self.force(tight_generator, forced)
+            with patch_tight_high:
+                tight_capped = tight_generator.generate("Wer?", context={"max_new_tokens": 5})
+
+            patch_tight_default, contexts_tight_default = self.force(tight_generator, forced)
+            with patch_tight_default:
+                tight_default = tight_generator.generate("Wer?")
+
+        self.assertEqual(tight_short, "ab")
+        self.assertEqual(len(contexts_tight_short), 2)
+        self.assertEqual(tight_capped, "abc")
+        self.assertEqual(len(contexts_tight_high), 3)
+        self.assertEqual(tight_default, "abc")
+        self.assertEqual(len(contexts_tight_default), 3)
+
     def test_changed_training_data_is_rejected(self):
         payload = torch.load(self.checkpoint, map_location="cpu", weights_only=True)
         payload["vocab"] = [*payload["vocab"][:-1], "§"]

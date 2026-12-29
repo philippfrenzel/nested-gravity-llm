@@ -205,9 +205,9 @@ class TextGenerator:
     @torch.inference_mode()
     def generate(self, prompt: str, context: Any = _UNSET) -> str:
         """The continuation of a text prompt, or the answer to a specialist question."""
-        _rules = self._parse_context(context)
+        rules = self._parse_context(context)
         if self.dataset is not None:
-            return self._answer(prompt)
+            return self._answer(prompt, rules)
         if not prompt:
             raise ValueError("Please enter a prompt.")
         unknown = sorted(set(prompt) - set(self.tokenizer.vocab))
@@ -217,7 +217,8 @@ class TextGenerator:
         token_ids = self.tokenizer.encode(prompt)
         generated: list[int] = []
         context_length = max(1, self.config.max_sequence_length)
-        for _ in range(self.max_new_tokens):
+        limit = self.max_new_tokens if rules.max_new_tokens is None else min(self.max_new_tokens, rules.max_new_tokens)
+        for _ in range(limit):
             next_token = self._next_token(token_ids[-context_length:])
             token_ids.append(next_token)
             generated.append(next_token)
@@ -233,7 +234,7 @@ class TextGenerator:
         sampled_index = torch.multinomial(torch.softmax(top_values, dim=-1), 1)
         return top_indices[sampled_index].item()
 
-    def _answer(self, question: str) -> str:
+    def _answer(self, question: str, rules: _GenerationRules | None = None) -> str:
         """Characters generated after the question up to the end mark or the length limit.
 
         The question stays in the context as a whole, so it may use at most half
@@ -248,9 +249,15 @@ class TextGenerator:
         if len(question) > longest:
             raise ValueError(f"Die Frage ist zu lang (höchstens {longest} Zeichen).")
 
+        active_rules = rules or _GenerationRules()
+        limit = (
+            self.max_new_tokens
+            if active_rules.max_new_tokens is None
+            else min(self.max_new_tokens, active_rules.max_new_tokens)
+        )
         token_ids = self.dataset.encode_question(question)
         generated: list[int] = []
-        for _ in range(min(self.max_new_tokens, self.config.max_sequence_length - len(token_ids))):
+        for _ in range(min(limit, self.config.max_sequence_length - len(token_ids))):
             next_token = self._next_token(token_ids, banned=self.dataset.separator_id)
             if next_token == self.dataset.end_id:
                 break

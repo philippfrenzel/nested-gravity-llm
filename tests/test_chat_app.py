@@ -59,6 +59,19 @@ class ChatApplicationTests(unittest.TestCase):
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
             train.main()
 
+    def force(self, generator, token_ids):
+        """Make the model emit `token_ids` one after another, recording its contexts."""
+        contexts = []
+        queue = list(token_ids)
+
+        def fake(context):
+            contexts.append(context[0].tolist())
+            logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+            logits[0, -1, queue.pop(0) if queue else 0] = 1.0
+            return logits
+
+        return mock.patch.object(generator, "model", fake), contexts
+
     def test_text_checkpoint_generates_known_characters(self):
         generator = TextGenerator(self.checkpoint, temperature=0.8, max_new_tokens=4)
         completion = generator.generate("Der ")
@@ -127,6 +140,32 @@ class ChatApplicationTests(unittest.TestCase):
                         generator.generate("Der ", context=bad_context)
 
         model_spy.assert_not_called()
+
+    def test_context_max_new_tokens_bounds_text_generation_per_request(self):
+        generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=5, top_k=1)
+        forced = generator.tokenizer.encode("abcdefg")
+
+        with mock.patch.object(generator.config, "max_sequence_length", 5):
+            patch_short, contexts_short = self.force(generator, forced)
+            with patch_short:
+                short = generator.generate("Der ", context={"max_new_tokens": 2})
+
+            patch_high, contexts_high = self.force(generator, forced)
+            with patch_high:
+                capped = generator.generate("Der ", context={"max_new_tokens": 9})
+
+            patch_default, contexts_default = self.force(generator, forced)
+            with patch_default:
+                default = generator.generate("Der ")
+
+        self.assertEqual(short, "ab")
+        self.assertEqual(len(contexts_short), 2)
+        self.assertEqual(capped, "abcde")
+        self.assertEqual(len(contexts_high), 5)
+        self.assertTrue(all(len(ctx) <= 5 for ctx in contexts_high))
+        self.assertEqual(len(contexts_high[-1]), 5)
+        self.assertEqual(default, "abcde")
+        self.assertEqual(len(contexts_default), 5)
 
 
 if __name__ == "__main__":
