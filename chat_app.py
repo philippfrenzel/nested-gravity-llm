@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -125,6 +126,16 @@ def page_for(task: str, story_headings: dict[str, str] | None = None) -> str:
     return page
 
 
+_UNSET: Any = object()
+SUPPORTED_CONTEXT_KEYS = frozenset({"allowed_characters", "max_new_tokens"})
+
+
+@dataclass(frozen=True)
+class _GenerationRules:
+    allowed_token_ids: frozenset[int] | None = None
+    max_new_tokens: int | None = None
+
+
 class TextGenerator:
     """Loads a text or specialist checkpoint and answers one prompt at a time."""
 
@@ -158,11 +169,45 @@ class TextGenerator:
         if vocab_size != self.config.vocab_size:
             raise ValueError("Tokenizer vocabulary does not match the checkpoint. Check text_path in its configuration.")
 
+    def _parse_context(self, context: Any) -> _GenerationRules:
+        """Validate optional per-request generation rules without mutating generator state."""
+        if context is _UNSET:
+            return _GenerationRules()
+        if not isinstance(context, dict):
+            raise ValueError("Context must be a JSON object.")
+        if not context:
+            raise ValueError("Context must specify at least one supported rule.")
+        unknown_keys = sorted(str(key) for key in context if key not in SUPPORTED_CONTEXT_KEYS)
+        if unknown_keys:
+            raise ValueError(f"Unsupported context keys: {', '.join(unknown_keys)}")
+
+        allowed_token_ids: frozenset[int] | None = None
+        if "allowed_characters" in context:
+            allowed_characters = context["allowed_characters"]
+            if not isinstance(allowed_characters, str) or not allowed_characters:
+                raise ValueError("Context 'allowed_characters' must be a non-empty string.")
+            unknown_chars = sorted(set(allowed_characters) - set(self.tokenizer.vocab))
+            if unknown_chars:
+                raise ValueError(
+                    f"Context 'allowed_characters' contains unsupported characters: {''.join(unknown_chars)!r}"
+                )
+            allowed_token_ids = frozenset(self.tokenizer.encode(allowed_characters))
+
+        max_new_tokens: int | None = None
+        if "max_new_tokens" in context:
+            requested_limit = context["max_new_tokens"]
+            if isinstance(requested_limit, bool) or not isinstance(requested_limit, int) or requested_limit <= 0:
+                raise ValueError("Context 'max_new_tokens' must be a positive integer.")
+            max_new_tokens = requested_limit
+
+        return _GenerationRules(allowed_token_ids=allowed_token_ids, max_new_tokens=max_new_tokens)
+
     @torch.inference_mode()
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, context: Any = _UNSET) -> str:
         """The continuation of a text prompt, or the answer to a specialist question."""
+        rules = self._parse_context(context)
         if self.dataset is not None:
-            return self._answer(prompt)
+            return self._answer(prompt, rules)
         if not prompt:
             raise ValueError("Please enter a prompt.")
         unknown = sorted(set(prompt) - set(self.tokenizer.vocab))
@@ -172,23 +217,39 @@ class TextGenerator:
         token_ids = self.tokenizer.encode(prompt)
         generated: list[int] = []
         context_length = max(1, self.config.max_sequence_length)
-        for _ in range(self.max_new_tokens):
-            next_token = self._next_token(token_ids[-context_length:])
+        limit = self.max_new_tokens if rules.max_new_tokens is None else min(self.max_new_tokens, rules.max_new_tokens)
+        for _ in range(limit):
+            next_token = self._next_token(token_ids[-context_length:], allowed=rules.allowed_token_ids)
             token_ids.append(next_token)
             generated.append(next_token)
         return self.tokenizer.decode(generated)
 
-    def _next_token(self, context: list[int], banned: int | None = None) -> int:
-        """Top-k sample after `context`; `banned` is a token id that may not be drawn."""
+    def _next_token(
+        self,
+        context: list[int],
+        banned: int | None = None,
+        allowed: frozenset[int] | None = None,
+    ) -> int:
+        """Top-k sample after `context`; `banned` is excluded and `allowed` restricts candidates."""
         logits = self.model(torch.tensor([context], dtype=torch.long))
         next_token_logits = logits[0, -1] / self.temperature
+        if allowed is not None:
+            valid_mask = torch.zeros(next_token_logits.numel(), dtype=torch.bool, device=next_token_logits.device)
+            if allowed:
+                valid_mask[sorted(allowed)] = True
+        else:
+            valid_mask = torch.ones(next_token_logits.numel(), dtype=torch.bool, device=next_token_logits.device)
         if banned is not None:
-            next_token_logits[banned] = float("-inf")
-        top_values, top_indices = torch.topk(next_token_logits, min(self.top_k, next_token_logits.numel()))
+            valid_mask[banned] = False
+        valid_count = int(valid_mask.sum().item())
+        if valid_count == 0:
+            raise ValueError("No allowed candidate tokens remain for generation.")
+        next_token_logits = next_token_logits.masked_fill(~valid_mask, float("-inf"))
+        top_values, top_indices = torch.topk(next_token_logits, min(self.top_k, valid_count))
         sampled_index = torch.multinomial(torch.softmax(top_values, dim=-1), 1)
         return top_indices[sampled_index].item()
 
-    def _answer(self, question: str) -> str:
+    def _answer(self, question: str, rules: _GenerationRules | None = None) -> str:
         """Characters generated after the question up to the end mark or the length limit.
 
         The question stays in the context as a whole, so it may use at most half
@@ -203,10 +264,21 @@ class TextGenerator:
         if len(question) > longest:
             raise ValueError(f"Die Frage ist zu lang (höchstens {longest} Zeichen).")
 
+        active_rules = rules or _GenerationRules()
+        limit = (
+            self.max_new_tokens
+            if active_rules.max_new_tokens is None
+            else min(self.max_new_tokens, active_rules.max_new_tokens)
+        )
+        allowed_ids = (
+            None
+            if active_rules.allowed_token_ids is None
+            else active_rules.allowed_token_ids | {self.dataset.end_id}
+        )
         token_ids = self.dataset.encode_question(question)
         generated: list[int] = []
-        for _ in range(min(self.max_new_tokens, self.config.max_sequence_length - len(token_ids))):
-            next_token = self._next_token(token_ids, banned=self.dataset.separator_id)
+        for _ in range(min(limit, self.config.max_sequence_length - len(token_ids))):
+            next_token = self._next_token(token_ids, banned=self.dataset.separator_id, allowed=allowed_ids)
             if next_token == self.dataset.end_id:
                 break
             token_ids.append(next_token)
@@ -234,11 +306,17 @@ def make_handler(generator: TextGenerator) -> type[BaseHTTPRequestHandler]:
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                payload: dict[str, Any] = json.loads(self.rfile.read(length))
+                payload: Any = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("Request body must be a JSON object.")
                 prompt = payload.get("prompt")
                 if not isinstance(prompt, str):
                     raise ValueError("Prompt must be text.")
-                self._respond(HTTPStatus.OK, {"completion": generator.generate(prompt)})
+                if "context" in payload:
+                    completion = generator.generate(prompt, context=payload["context"])
+                else:
+                    completion = generator.generate(prompt)
+                self._respond(HTTPStatus.OK, {"completion": completion})
             except (ValueError, json.JSONDecodeError) as error:
                 self._respond(HTTPStatus.BAD_REQUEST, {"error": str(error)})
 

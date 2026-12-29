@@ -67,6 +67,40 @@ Spezialisten-Checkpoint auch `train.jsonl` aus dem dort genannten Ordner
 aber noch kein lesbarer Satz (siehe [Cinderella-Profil](#cinderella-profil)). Für echte
 Dialoge müsste das Modell auf einem größeren Dialogkorpus trainiert werden.
 
+### Grenzen pro Anfrage (Kontext)
+
+Sowohl `POST /api/generate` als auch `TextGenerator.generate(prompt, context=...)`
+akzeptieren für Text- und Spezialisten-Checkpoints ein optionales Feld `context`, das die
+Generierung für genau diese Anfrage begrenzt:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Wer?","context":{"allowed_characters":"Ja.","max_new_tokens":2}}'
+```
+
+```python
+generator.generate("Wer?", context={"allowed_characters": "Ja.", "max_new_tokens": 2})
+```
+
+- **Unterstützte Regeln (auch einzeln nutzbar):**
+  - `allowed_characters`: nichtleere Zeichenkette aus dem Vokabular des jeweiligen
+    Checkpoints. Groß- und Kleinschreibung sowie Leerzeichen zählen exakt. Vor der
+    Top-k-Auswahl werden alle anderen Zeichen gesperrt; im Spezialistenmodus bleibt das
+    interne Trennzeichen weiterhin gesperrt und das interne Ende-Signal wirksam.
+  - `max_new_tokens`: positive ganze Zahl (keine Booleschen Werte oder Nachkommastellen).
+    Ein höherer Wert hebt bestehende Obergrenzen (`--max-new-tokens` bzw. die verbleibende
+    Sequenzlänge im Spezialistenmodus) nicht auf.
+- **Fehlerbehandlung:** Ist `context` angegeben, muss es ein JSON-Objekt mit mindestens
+  einer unterstützten Regel sein. Explizites `null`, leere Objekte `{}`, unbekannte
+  Schlüssel oder ungültige Werte brechen vor dem Modellaufruf mit `ValueError` bzw.
+  HTTP 400 (`{"error": ...}`) ab.
+- **Geltungsbereich:** Ohne `context` bleiben Aufrufe, Promptprüfung und Antwortformat
+  (`{"completion": ...}`) unverändert; wechselnde Anfragen beeinflussen einander nicht.
+  Die Regeln gelten nur für die neu erzeugten Zeichen der jeweiligen Anfrage, sind keine
+  semantische Inhaltsprüfung und keine serverweite Zugriffskontrolle. Die Browserseite
+  sendet weiterhin ausschließlich `prompt`.
+
 ## Fachfragen im Chat (Spezialist)
 
 `configs/specialist.yaml` trainiert dasselbe zeichenbasierte `nested_gravity` auf
