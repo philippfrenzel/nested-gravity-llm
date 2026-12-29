@@ -219,18 +219,33 @@ class TextGenerator:
         context_length = max(1, self.config.max_sequence_length)
         limit = self.max_new_tokens if rules.max_new_tokens is None else min(self.max_new_tokens, rules.max_new_tokens)
         for _ in range(limit):
-            next_token = self._next_token(token_ids[-context_length:])
+            next_token = self._next_token(token_ids[-context_length:], allowed=rules.allowed_token_ids)
             token_ids.append(next_token)
             generated.append(next_token)
         return self.tokenizer.decode(generated)
 
-    def _next_token(self, context: list[int], banned: int | None = None) -> int:
-        """Top-k sample after `context`; `banned` is a token id that may not be drawn."""
+    def _next_token(
+        self,
+        context: list[int],
+        banned: int | None = None,
+        allowed: frozenset[int] | None = None,
+    ) -> int:
+        """Top-k sample after `context`; `banned` is excluded and `allowed` restricts candidates."""
         logits = self.model(torch.tensor([context], dtype=torch.long))
         next_token_logits = logits[0, -1] / self.temperature
+        if allowed is not None:
+            valid_mask = torch.zeros(next_token_logits.numel(), dtype=torch.bool, device=next_token_logits.device)
+            if allowed:
+                valid_mask[sorted(allowed)] = True
+        else:
+            valid_mask = torch.ones(next_token_logits.numel(), dtype=torch.bool, device=next_token_logits.device)
         if banned is not None:
-            next_token_logits[banned] = float("-inf")
-        top_values, top_indices = torch.topk(next_token_logits, min(self.top_k, next_token_logits.numel()))
+            valid_mask[banned] = False
+        valid_count = int(valid_mask.sum().item())
+        if valid_count == 0:
+            raise ValueError("No allowed candidate tokens remain for generation.")
+        next_token_logits = next_token_logits.masked_fill(~valid_mask, float("-inf"))
+        top_values, top_indices = torch.topk(next_token_logits, min(self.top_k, valid_count))
         sampled_index = torch.multinomial(torch.softmax(top_values, dim=-1), 1)
         return top_indices[sampled_index].item()
 
@@ -255,10 +270,15 @@ class TextGenerator:
             if active_rules.max_new_tokens is None
             else min(self.max_new_tokens, active_rules.max_new_tokens)
         )
+        allowed_ids = (
+            None
+            if active_rules.allowed_token_ids is None
+            else active_rules.allowed_token_ids | {self.dataset.end_id}
+        )
         token_ids = self.dataset.encode_question(question)
         generated: list[int] = []
         for _ in range(min(limit, self.config.max_sequence_length - len(token_ids))):
-            next_token = self._next_token(token_ids, banned=self.dataset.separator_id)
+            next_token = self._next_token(token_ids, banned=self.dataset.separator_id, allowed=allowed_ids)
             if next_token == self.dataset.end_id:
                 break
             token_ids.append(next_token)

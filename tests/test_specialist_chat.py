@@ -171,6 +171,75 @@ class SpecialistChatTests(unittest.TestCase):
         self.assertEqual(tight_default, "abc")
         self.assertEqual(len(contexts_tight_default), 3)
 
+    def test_context_allowed_characters_enforces_rules_and_keeps_control_tokens(self):
+        for top_k in (1, 10):
+            with self.subTest(top_k=top_k):
+                generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=5, top_k=top_k)
+                dataset = generator.dataset
+                stoi = dataset.tokenizer.stoi
+
+                def hostile_model(context):
+                    logits = torch.full((1, context.size(1), generator.config.vocab_size), -10.0)
+                    logits[0, -1, dataset.separator_id] = 200.0
+                    logits[0, -1, stoi["e"]] = 100.0
+                    logits[0, -1, stoi["j"]] = 90.0
+                    logits[0, -1, stoi["J"]] = 2.0
+                    logits[0, -1, stoi["a"]] = 1.5
+                    logits[0, -1, stoi["."]] = 1.0
+                    logits[0, -1, stoi["N"]] = 2.0
+                    logits[0, -1, stoi["i"]] = 1.5
+                    logits[0, -1, stoi["n"]] = 1.0
+                    logits[0, -1, stoi[" "]] = 1.0
+                    logits[0, -1, dataset.end_id] = -20.0
+                    return logits
+
+                with mock.patch.object(generator, "model", hostile_model):
+                    only_ja = generator.generate("Wer?", context={"allowed_characters": "Ja."})
+                    only_nin = generator.generate("Wer?", context={"allowed_characters": "Nin"})
+                    case_and_space = generator.generate("Wer?", context={"allowed_characters": "J "})
+                    example = generator.generate(
+                        "Wer?", context={"allowed_characters": "Ja.", "max_new_tokens": 2}
+                    )
+                    unconstrained = generator.generate("Wer?")
+
+                self.assertEqual(len(only_ja), 5)
+                self.assertTrue(set(only_ja).issubset(set("Ja.")))
+                self.assertEqual(len(only_nin), 5)
+                self.assertTrue(set(only_nin).issubset(set("Nin")))
+                self.assertEqual(len(case_and_space), 5)
+                self.assertTrue(set(case_and_space).issubset({"J", " "}))
+                self.assertLessEqual(len(example), 2)
+                self.assertEqual(len(example), 2)
+                self.assertTrue(set(example).issubset(set("Ja.")))
+                self.assertEqual(unconstrained, "eeeee")
+                if top_k == 1:
+                    self.assertEqual(example, "JJ")
+
+    def test_context_allowed_characters_still_allows_specialist_end_mark(self):
+        generator = self.generator(max_new_tokens=5)
+        dataset = generator.dataset
+        stoi = dataset.tokenizer.stoi
+        calls = []
+
+        def stop_after_one(context):
+            calls.append(context[0].tolist())
+            logits = torch.full((1, context.size(1), generator.config.vocab_size), -10.0)
+            logits[0, -1, dataset.separator_id] = 200.0
+            logits[0, -1, stoi["e"]] = 100.0
+            if len(calls) == 1:
+                logits[0, -1, stoi["J"]] = 5.0
+                logits[0, -1, dataset.end_id] = 1.0
+            else:
+                logits[0, -1, dataset.end_id] = 5.0
+                logits[0, -1, stoi["a"]] = 1.0
+            return logits
+
+        with mock.patch.object(generator, "model", stop_after_one):
+            answer = generator.generate("Wer?", context={"allowed_characters": "Ja.", "max_new_tokens": 5})
+
+        self.assertEqual(answer, "J")
+        self.assertEqual(len(calls), 2)
+
     def test_changed_training_data_is_rejected(self):
         payload = torch.load(self.checkpoint, map_location="cpu", weights_only=True)
         payload["vocab"] = [*payload["vocab"][:-1], "§"]

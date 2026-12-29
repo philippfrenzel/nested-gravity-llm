@@ -167,6 +167,39 @@ class ChatApplicationTests(unittest.TestCase):
         self.assertEqual(default, "abcde")
         self.assertEqual(len(contexts_default), 5)
 
+    def test_context_allowed_characters_masks_forbidden_logits_across_top_k(self):
+        for top_k in (1, 10):
+            with self.subTest(top_k=top_k):
+                generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=4, top_k=top_k)
+                stoi = generator.tokenizer.stoi
+
+                def biased_model(context):
+                    logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+                    logits[0, -1, stoi["e"]] = 100.0
+                    logits[0, -1, stoi["a"]] = 2.0
+                    logits[0, -1, stoi["b"]] = 1.0
+                    logits[0, -1, stoi["D"]] = 2.0
+                    logits[0, -1, stoi[" "]] = 1.0
+                    return logits
+
+                with mock.patch.object(generator, "model", biased_model):
+                    only_ab = generator.generate("Der ", context={"allowed_characters": "ab"})
+                    only_d_space = generator.generate("Der ", context={"allowed_characters": "D "})
+                    limited = generator.generate("Der ", context={"allowed_characters": "ab", "max_new_tokens": 2})
+                    unconstrained = generator.generate("Der ")
+
+                self.assertEqual(len(only_ab), 4)
+                self.assertTrue(set(only_ab).issubset({"a", "b"}))
+                self.assertEqual(len(only_d_space), 4)
+                self.assertTrue(set(only_d_space).issubset({"D", " "}))
+                self.assertEqual(len(limited), 2)
+                self.assertTrue(set(limited).issubset({"a", "b"}))
+                self.assertEqual(unconstrained, "eeee")
+                if top_k == 1:
+                    self.assertEqual(only_ab, "aaaa")
+                    self.assertEqual(only_d_space, "DDDD")
+                    self.assertEqual(limited, "aa")
+
 
 if __name__ == "__main__":
     unittest.main()
