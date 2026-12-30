@@ -33,6 +33,7 @@ class NestedGravitationalLM(nn.Module):
         bridge_strength: float = 1.0,
         use_repulsion: bool = False,
         normalize_local_force: bool = False,
+        use_ncm_blocks: bool = False,
         **_: Dict,
     ) -> None:
         super().__init__()
@@ -56,6 +57,8 @@ class NestedGravitationalLM(nn.Module):
         self.bridge_strength = bridge_strength
         self.use_repulsion = use_repulsion
         self.normalize_local_force = normalize_local_force
+        self.use_ncm_blocks = use_ncm_blocks
+        self.num_coarse_codes = 4
 
         if use_nested_bridges:
             if num_parent_centers < 1:
@@ -96,6 +99,10 @@ class NestedGravitationalLM(nn.Module):
         self.gru_cell = nn.GRUCell(embedding_dim + hidden_dim + hidden_dim, hidden_dim)
         self.layer_norm = nn.LayerNorm(hidden_dim)
         self.output_projection = nn.Linear(hidden_dim, vocab_size)
+        if self.use_ncm_blocks:
+            self.coarse_head = nn.Linear(hidden_dim, self.num_coarse_codes)
+            self.coarse_embedding = nn.Embedding(self.num_coarse_codes, hidden_dim)
+            self.second_output_projection = nn.Linear(hidden_dim, vocab_size)
         self.dropout = nn.Dropout(dropout)
         self.centers = nn.Parameter(torch.randn(num_centers, gravity_dim) * 0.1)
         self.register_buffer("center_values", torch.zeros(num_centers, hidden_dim))
@@ -160,7 +167,21 @@ class NestedGravitationalLM(nn.Module):
     def center_norm_regularization(self) -> torch.Tensor:
         return ((self.centers.norm(dim=-1) - 1.0) ** 2).mean()
 
-    def forward(self, tokens: torch.Tensor, return_metrics: bool = False) -> torch.Tensor | Tuple[torch.Tensor, Dict[str, float]]:
+    def _predict_ncm_block(self, hidden_states: torch.Tensor) -> Dict[str, torch.Tensor]:
+        """Predict a discrete coarse code from causal h_t and decode both pair positions in parallel."""
+        coarse_logits = self.coarse_head(hidden_states)
+        predicted_coarse = coarse_logits.argmax(dim=-1)
+        conditioned = hidden_states + self.coarse_embedding(predicted_coarse)
+        first_logits = self.output_projection(conditioned)
+        second_logits = self.second_output_projection(conditioned)
+        return {
+            "first_logits": first_logits,
+            "second_logits": second_logits,
+            "coarse_logits": coarse_logits,
+            "predicted_coarse": predicted_coarse,
+        }
+
+    def _forward_backbone(self, tokens: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor | None]:
         batch_size, sequence_length = tokens.shape
         device = tokens.device
         embedded = self.dropout(self.embedding(tokens))
@@ -316,10 +337,12 @@ class NestedGravitationalLM(nn.Module):
             local_force_trace.append(local_force[0].norm().detach())
             nesting_force_trace.append(nesting_force[0].norm().detach())
             bridge_force_trace.append(bridge_force[0].norm().detach())
-            logits.append(self.output_projection(h_t))
+            if not self.use_ncm_blocks:
+                logits.append(self.output_projection(h_t))
             h_prev = h_t
 
-        stacked_logits = torch.stack(logits, dim=1)
+        stacked_hidden = torch.stack(hidden_history, dim=1)
+        stacked_logits = None if self.use_ncm_blocks else torch.stack(logits, dim=1)
         assignment_tensor = torch.stack(assignment_history, dim=1)
         mean_q = assignment_tensor.mean(dim=(0, 1)) if assignment_history else torch.full((self.num_centers,), 1.0 / self.num_centers, device=device)
         effective_num_centers = torch.exp(-(mean_q * torch.log(mean_q.clamp_min(1e-8))).sum())
@@ -358,6 +381,26 @@ class NestedGravitationalLM(nn.Module):
             with torch.no_grad():
                 # The checkpoint keeps one (centers, hidden) table: the batch mean.
                 self.center_values.copy_(center_values.mean(dim=0))
+        return stacked_hidden, stacked_logits
+
+    def forward_block(
+        self,
+        tokens: torch.Tensor,
+        return_metrics: bool = False,
+    ) -> Dict[str, torch.Tensor] | Tuple[Dict[str, torch.Tensor], Dict[str, float]]:
+        if not self.use_ncm_blocks:
+            raise ValueError("forward_block is only available when use_ncm_blocks=True")
+        hidden_states, _ = self._forward_backbone(tokens)
+        block_outputs = self._predict_ncm_block(hidden_states)
+        if return_metrics:
+            return block_outputs, dict(self.latest_metrics)
+        return block_outputs
+
+    def forward(self, tokens: torch.Tensor, return_metrics: bool = False) -> torch.Tensor | Tuple[torch.Tensor, Dict[str, float]]:
+        hidden_states, stacked_logits = self._forward_backbone(tokens)
+        if self.use_ncm_blocks:
+            stacked_logits = self._predict_ncm_block(hidden_states)["first_logits"]
+        assert stacked_logits is not None
         if return_metrics:
             return stacked_logits, dict(self.latest_metrics)
         return stacked_logits
