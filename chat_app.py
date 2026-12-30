@@ -218,21 +218,30 @@ class TextGenerator:
         generated: list[int] = []
         context_length = max(1, self.config.max_sequence_length)
         limit = self.max_new_tokens if rules.max_new_tokens is None else min(self.max_new_tokens, rules.max_new_tokens)
-        for _ in range(limit):
-            next_token = self._next_token(token_ids[-context_length:], allowed=rules.allowed_token_ids)
-            token_ids.append(next_token)
-            generated.append(next_token)
+        if self.config.use_ncm_blocks or getattr(self.model, "use_ncm_blocks", False):
+            while len(generated) < limit:
+                block_tokens = self._next_block(
+                    token_ids[-context_length:],
+                    block_size=min(2, limit - len(generated)),
+                    allowed=rules.allowed_token_ids,
+                )
+                token_ids.extend(block_tokens)
+                generated.extend(block_tokens)
+        else:
+            for _ in range(limit):
+                next_token = self._next_token(token_ids[-context_length:], allowed=rules.allowed_token_ids)
+                token_ids.append(next_token)
+                generated.append(next_token)
         return self.tokenizer.decode(generated)
 
-    def _next_token(
+    def _sample_from_logits(
         self,
-        context: list[int],
+        raw_logits: torch.Tensor,
         banned: int | None = None,
         allowed: frozenset[int] | None = None,
     ) -> int:
-        """Top-k sample after `context`; `banned` is excluded and `allowed` restricts candidates."""
-        logits = self.model(torch.tensor([context], dtype=torch.long))
-        next_token_logits = logits[0, -1] / self.temperature
+        """Apply temperature, candidate masking before top-k, and multinomial sampling."""
+        next_token_logits = raw_logits / self.temperature
         if allowed is not None:
             valid_mask = torch.zeros(next_token_logits.numel(), dtype=torch.bool, device=next_token_logits.device)
             if allowed:
@@ -248,6 +257,30 @@ class TextGenerator:
         top_values, top_indices = torch.topk(next_token_logits, min(self.top_k, valid_count))
         sampled_index = torch.multinomial(torch.softmax(top_values, dim=-1), 1)
         return top_indices[sampled_index].item()
+
+    def _next_token(
+        self,
+        context: list[int],
+        banned: int | None = None,
+        allowed: frozenset[int] | None = None,
+    ) -> int:
+        """Top-k sample after `context`; `banned` is excluded and `allowed` restricts candidates."""
+        logits = self.model(torch.tensor([context], dtype=torch.long))
+        return self._sample_from_logits(logits[0, -1], banned=banned, allowed=allowed)
+
+    def _next_block(
+        self,
+        context: list[int],
+        block_size: int,
+        allowed: frozenset[int] | None = None,
+    ) -> list[int]:
+        """Top-k sample up to two characters from one NCM block forward pass."""
+        block_outputs = self.model.forward_block(torch.tensor([context], dtype=torch.long))
+        first_token = self._sample_from_logits(block_outputs["first_logits"][0, -1], allowed=allowed)
+        if block_size <= 1:
+            return [first_token]
+        second_token = self._sample_from_logits(block_outputs["second_logits"][0, -1], allowed=allowed)
+        return [first_token, second_token]
 
     def _answer(self, question: str, rules: _GenerationRules | None = None) -> str:
         """Characters generated after the question up to the end mark or the length limit.
