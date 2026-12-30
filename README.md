@@ -424,6 +424,133 @@ Top-1-Switch fuer die Inferenz kann inaktive Ebenen ueberspringen. Fuer einen fa
 Vergleich sollten Validierungsverlust, Zeichen-Genauigkeit, Laufzeit und
 Brueckenmetriken zwischen mehreren Seeds verglichen werden.
 
+## Next-Concept-Modeling-Experiment (NCM, Issue #11)
+
+Die optionale Textvariante `nested_gravity_ncm` (`use_ncm_blocks: true`) übernimmt
+zwei Grundprinzipien aus [Next-Concept Modeling, v1, Abschnitt 3](https://arxiv.org/html/2610.14162v1#S3)
+in einer zum kleinen zeichenbasierten CPU-POC passenden Vereinfachung: eine
+**diskrete Grobvorhersage vor den feinen Ausgaben** sowie die **parallele
+Vorhersage eines kurzen Ausgabeblocks** aus demselben kausalen Präfixzustand `h_t`.
+Ohne Auswahl bleibt `use_ncm_blocks: false`, sodass bisherige Modellparameter,
+Checkpoints, Aufgaben und Metriken unverändert bleiben. `nested_gravity_ncm` ist
+ausschließlich für `task: text` freigegeben; andere Aufgaben (`copy`,
+`associative_recall`, `brackets`, `specialist`) werden mit einem `ValueError`
+abgewiesen.
+
+### Beispiel „a “ und Unterschied zum Paper
+
+Als kleinster Block mit echter Parallelität sagt das Modell pro Präfix `h_t` ein
+Zeichenpaar voraus. Als einfache, vollständig aus dem vorhandenen Zeichenvokabular
+(`str.isspace()`) abgeleitete Strukturhilfe dienen vier diskrete Leerraummuster:
+
+| Grobcode | Muster (Position 1, Position 2) | Beispiel |
+|---|---|---|
+| `0` | Nichtleerraum + Nichtleerraum | `ab` |
+| `1` | Nichtleerraum + Leerraum | `a ` |
+| `2` | Leerraum + Nichtleerraum | ` a` |
+| `3` | Leerraum + Leerraum | `  ` oder ` \n` |
+
+Am Zielpaar **„a “** (Buchstabe `a` gefolgt von einem Leerzeichen) wird der Ablauf
+sichtbar:
+
+1. `coarse_head` erzeugt aus dem kausalen Zustand `h_t` vier Groblogits und wählt
+   per Argmax den vorhergesagten diskreten Code (für das Trainingsziel „a “ ist der
+   Zielcode `1`). Echte Zielmuster fließen niemals in den Vorwärtspfad ein.
+2. Die gelernte Einbettung des vorhergesagten Codes wird zu `h_t` addiert
+   (`h_t + coarse_embedding(code)`). Zwei parallele Ausgabeköpfe
+   (`output_projection` und `second_output_projection`) berechnen daraus gemeinsam
+   die Zeichenverteilungen für Position 1 (`a`) und Position 2 (` `), ohne Zeichen
+   hart auszuschließen.
+3. Im Training werden auf vollständigen Paaren (alle Positionen außer dem letzten
+   Zeichen einer Sequenz, ohne über Zeilenenden hinweg zu greifen) die Kreuzentropien
+   für Grobcode und zweite Position gleich gewichtet zum Erstzeichenverlust addiert.
+   Fehlt ein vollständiges Paar, zählt nur der Erstzeichenverlust. Bisherige
+   Erstzeichenmetriken (`loss`, `accuracy`, `perplexity`, `bits_per_character`) und
+   die Checkpoint-Auswahl bleiben am ersten Zeichen ausgerichtet; Grob- und
+   Zweitzeichenmetriken (`coarse_loss`, `coarse_accuracy`, `second_char_loss`,
+   `second_char_accuracy`, `ncm_total_loss`) werden getrennt ausgewiesen.
+4. Bei der Generierung nutzt `chat_app.py` für `nested_gravity_ncm` beide
+   Positionen eines Modellaufrufs, maskiert `allowed_characters` jeweils vor Top-k
+   und verwirft bei ungerader Ziellänge das überzählige zweite Zeichen des letzten
+   Blocks (z. B. genau zwei Aufrufe für vier Zeichen, drei Aufrufe für fünf Zeichen).
+
+**Unterschied zu [NCM v1, Abschnitt 3](https://arxiv.org/html/2610.14162v1#S3):**
+Im Paper lernt zuerst ein eigener residualer Vektorquantisierer (RVQ)
+datengetriebene diskrete Konzepte über mehrere Auflösungsstufen hinweg, und ein
+separater Generator dekodiert auf Basis der kumulierten Rekonstruktion früherer
+Stufen ganze Blöcke pro Stufe parallel. Bei einem Paar wie „a “ würde das Paper
+seine Grobrepräsentation also über ein trainiertes mehrstufiges Codebuch aus dem
+Kontext lernen, statt nur Leerraum von Nichtleerraum zu trennen. Die hiesige
+Variante verzichtet bewusst auf ein separates VQ-VAE-Training und ein mehrstufiges
+Codebuch und prüft stattdessen mit der festen 4-Muster-Strukturhilfe und
+Zweierblöcken die kausale Zwei-Stufen-Kopplung direkt am bestehenden
+`NestedGravitationalLM`.
+
+### Reproduzierbarer kurzer CPU-Lauf
+
+Der folgende Ablauf prüft das Cinderella-Korpus und schreibt Checkpoint sowie
+Metriken in ein frisches temporäres Verzeichnis, damit frühere Läufe unter
+`outputs/` unberührt bleiben:
+
+```bash
+set -e
+export MPLBACKEND=Agg OMP_NUM_THREADS=1
+test -s data/cinderella_expanded.txt
+run_dir=$(mktemp -d)
+sed "s|^output_root:.*|output_root: $run_dir|" configs/cinderella.yaml > "$run_dir/profile.yaml"
+python train.py --config "$run_dir/profile.yaml" --model nested_gravity_ncm --epochs 1 --batch-size 2 --steps-per-epoch 2 --val-steps 1 --checkpoint-path "$run_dir/model.pt"
+python evaluate.py --checkpoint "$run_dir/model.pt" --task text --split val
+python - "$run_dir/model.pt" <<'PY'
+import sys
+from pathlib import Path
+from chat_app import TextGenerator
+
+def sample(context=None):
+    generator = TextGenerator(Path(sys.argv[1]), temperature=0.2, max_new_tokens=5, top_k=1)
+    if context is None:
+        return generator.generate("Es war einmal")
+    return generator.generate("Es war einmal", context=context)
+
+constrained = sample({"allowed_characters": "ae "})
+assert len(constrained) == 5 and set(constrained) <= set("ae ") and constrained == sample({"allowed_characters": "ae "})
+plain = sample()
+assert len(plain) == 5 and plain == sample()
+print("constrained:", repr(constrained))
+print("plain:", repr(plain))
+PY
+```
+
+### Ergebnis und Grenzen des Kurzlaufs
+
+Gemessen mit Seed `42`, Python `3.12.3`, PyTorch `2.16.0+cpu`, `OMP_NUM_THREADS=1`,
+`data/cinderella_expanded.txt` (Vokabulargröße `57`), `90.631` Parametern, `1` Epoche,
+`2` Trainingsschritten (Batchgröße `2`), `1` Validierungsschritt und `1,0 s`
+Trainingslaufzeit:
+
+| Split | Erstzeichen-Loss | Erstzeichen-Acc | BPC | Grob-Loss | Grob-Acc | Zweitzeichen-Loss | Zweitzeichen-Acc | Gesamt-Loss |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Training (Epoche 1) | 4,4283 | 0,0117 | 6,3886 | 1,3655 | 0,4055 | 4,4639 | 0,0217 | 10,2576 |
+| Validierung (`evaluate.py`) | 4,2412 | 0,0352 | 6,1187 | 0,8832 | 0,7126 | 4,0826 | 0,0945 | 9,2070 |
+
+Unveränderte Top-1-Ausgaben nach zweimaligem Neuladen mit `weights_only=True` auf
+Prompt `Es war einmal` (`temperature=0.2`, `max_new_tokens=5`, `top_k=1`, jeweils
+`3` Modellaufrufe):
+
+- Mit `context={"allowed_characters": "ae "}`: `' e e '`
+- Ohne Einschränkung: `'FWbWb'`
+
+**Grenzen der Aussagekraft:** Dieser Kurzlauf mit zwei Trainingsschritten,
+Batchgröße `2`, einem Validierungsschritt und einem Seed belegt ausschließlich den
+technischen Ablauf (endliche Verluste und Gradienten, getrennte Auswertung,
+Speichern/Neuladen und reproduzierbare Blockgenerierung). Er belegt **keine
+semantische Sprachqualität**, **keine Lesbarkeit** und **keinen Qualitätsgewinn**
+gegenüber `nested_gravity`. Die hohe `coarse_accuracy` (`0,7126`) nach zwei
+Schritten spiegelt vor allem die häufigste Klasse (Nichtleerraum-Paare) im Text
+wider, nicht Textverständnis. Ebenso belegt die geringere Zahl an Modellaufrufen
+bei der Generierung (drei statt fünf für fünf Zeichen) allein **keinen
+Geschwindigkeitsgewinn**, da jeder Schritt zusätzliche Projektionen berechnet und
+kein kontrollierter Laufzeitvergleich über mehrere Seeds vorliegt.
+
 ## Zentrenwerte je Sequenz
 
 Jede Sequenz eines Batches fuehrt waehrend des Vorwaertslaufs eine eigene Kopie der

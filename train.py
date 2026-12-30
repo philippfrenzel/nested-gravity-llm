@@ -38,6 +38,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def make_model(config) -> nn.Module:
+    if (config.model == "nested_gravity_ncm" or getattr(config, "use_ncm_blocks", False)) and config.task != "text":
+        raise ValueError(f"Model 'nested_gravity_ncm' is only supported for task='text', got task='{config.task}'")
     kwargs = config.to_dict()
     if config.model in {
         "nested_gravity",
@@ -46,7 +48,10 @@ def make_model(config) -> nn.Module:
         "gru_only",
         "nested_gravity_repulsion",
         "nested_gravity_bridges",
+        "nested_gravity_ncm",
     }:
+        if config.model == "nested_gravity_ncm":
+            kwargs["use_ncm_blocks"] = True
         return NestedGravitationalLM(**kwargs)
     if config.model == "gru":
         return GRULanguageModel(**kwargs)
@@ -144,6 +149,107 @@ def align_for_loss(
     return logits[:, :-1], targets[:, 1:], target_mask[:, 1:]
 
 
+def build_whitespace_lookup(vocab: Iterable[str]) -> torch.Tensor:
+    """Boolean mask marking whitespace tokens in a character vocabulary."""
+    return torch.tensor([ch.isspace() for ch in vocab], dtype=torch.bool)
+
+
+def build_ncm_pair_targets(
+    targets: torch.Tensor,
+    target_mask: torch.Tensor,
+    whitespace_lookup: torch.Tensor,
+    targets_are_aligned: bool = True,
+) -> Dict[str, torch.Tensor]:
+    """Pair consecutive shifted targets within each row and encode their whitespace pattern.
+
+    Coarse codes pack (first_is_space, second_is_space) into 0..3:
+    0 = non-space + non-space, 1 = non-space + space,
+    2 = space + non-space, 3 = space + space.
+    The last position of each row remains valid in `first_mask` but has `pair_mask=False`.
+    """
+    if targets_are_aligned:
+        first_targets = targets
+        first_mask = target_mask.to(dtype=torch.bool)
+    else:
+        first_targets = targets[:, 1:]
+        first_mask = target_mask[:, 1:].to(dtype=torch.bool)
+
+    second_targets = torch.zeros_like(first_targets)
+    coarse_targets = torch.zeros_like(first_targets)
+    pair_mask = torch.zeros_like(first_mask, dtype=torch.bool)
+
+    if first_targets.size(1) > 1:
+        lookup = whitespace_lookup.to(device=first_targets.device, dtype=torch.bool)
+        second_targets[:, :-1] = first_targets[:, 1:]
+        pair_mask[:, :-1] = first_mask[:, :-1] & first_mask[:, 1:]
+        first_is_space = lookup[first_targets[:, :-1]].to(dtype=torch.long)
+        second_is_space = lookup[second_targets[:, :-1]].to(dtype=torch.long)
+        coarse_targets[:, :-1] = first_is_space * 2 + second_is_space
+
+    return {
+        "first_targets": first_targets,
+        "first_mask": first_mask,
+        "second_targets": second_targets,
+        "coarse_targets": coarse_targets,
+        "pair_mask": pair_mask,
+    }
+
+
+def ncm_block_metrics(
+    block_outputs: Dict[str, torch.Tensor],
+    targets: torch.Tensor,
+    target_mask: torch.Tensor,
+    whitespace_lookup: torch.Tensor,
+    targets_are_aligned: bool = True,
+) -> Dict[str, torch.Tensor | float]:
+    """Compute first-character metrics plus equally weighted coarse and second-character pair losses."""
+    first_logits = block_outputs["first_logits"]
+    second_logits = block_outputs["second_logits"]
+    coarse_logits = block_outputs["coarse_logits"]
+
+    first_metrics = sequence_metrics(first_logits, targets, target_mask, targets_are_aligned)
+    pairs = build_ncm_pair_targets(targets, target_mask, whitespace_lookup, targets_are_aligned)
+    aligned_coarse = coarse_logits if targets_are_aligned else coarse_logits[:, :-1]
+    aligned_second = second_logits if targets_are_aligned else second_logits[:, :-1]
+    pair_mask = pairs["pair_mask"]
+
+    if pair_mask.any():
+        coarse_targets = pairs["coarse_targets"]
+        second_targets = pairs["second_targets"]
+        coarse_loss = F.cross_entropy(
+            aligned_coarse[pair_mask].reshape(-1, aligned_coarse.size(-1)),
+            coarse_targets[pair_mask].reshape(-1),
+        )
+        second_loss = F.cross_entropy(
+            aligned_second[pair_mask].reshape(-1, aligned_second.size(-1)),
+            second_targets[pair_mask].reshape(-1),
+        )
+        pair_total = pair_mask.float().sum().clamp_min(1.0)
+        coarse_accuracy = (
+            ((aligned_coarse.argmax(dim=-1) == coarse_targets) & pair_mask).float().sum() / pair_total
+        ).item()
+        second_accuracy = (
+            ((aligned_second.argmax(dim=-1) == second_targets) & pair_mask).float().sum() / pair_total
+        ).item()
+        total_loss = first_metrics["loss"] + coarse_loss + second_loss
+    else:
+        zero = first_logits.sum() * 0.0
+        coarse_loss = zero
+        second_loss = zero
+        coarse_accuracy = 0.0
+        second_accuracy = 0.0
+        total_loss = first_metrics["loss"]
+
+    return {
+        **first_metrics,
+        "coarse_loss": coarse_loss,
+        "coarse_accuracy": coarse_accuracy,
+        "second_char_loss": second_loss,
+        "second_char_accuracy": second_accuracy,
+        "total_loss": total_loss,
+    }
+
+
 def extra_task_metrics(
     config,
     logits: torch.Tensor,
@@ -204,6 +310,12 @@ def train_or_eval_epoch(
 ) -> Dict[str, float]:
     is_train = optimizer is not None
     model.train(is_train)
+    use_ncm_blocks = bool(getattr(model, "use_ncm_blocks", False))
+    whitespace_lookup = None
+    if use_ncm_blocks:
+        if text_dataset is None:
+            raise ValueError("text_dataset is required for nested_gravity_ncm")
+        whitespace_lookup = build_whitespace_lookup(text_dataset.tokenizer.vocab)
     num_steps = config.steps_per_epoch if is_train else config.val_steps
     totals: Dict[str, float] = {
         "loss": 0.0,
@@ -229,9 +341,18 @@ def train_or_eval_epoch(
         target_mask = batch["target_mask"]
         targets_are_aligned = batch.get("targets_are_aligned", False)
         with torch.set_grad_enabled(is_train):
-            logits, model_metrics = model(inputs, return_metrics=True)
-            metrics = sequence_metrics(logits, targets, target_mask, targets_are_aligned)
-            loss = metrics["loss"] + regularization_loss(config, model, model_metrics)
+            if use_ncm_blocks:
+                assert whitespace_lookup is not None
+                block_outputs, model_metrics = model.forward_block(inputs, return_metrics=True)
+                logits = block_outputs["first_logits"]
+                metrics = ncm_block_metrics(
+                    block_outputs, targets, target_mask, whitespace_lookup, targets_are_aligned
+                )
+                loss = metrics["total_loss"] + regularization_loss(config, model, model_metrics)
+            else:
+                logits, model_metrics = model(inputs, return_metrics=True)
+                metrics = sequence_metrics(logits, targets, target_mask, targets_are_aligned)
+                loss = metrics["loss"] + regularization_loss(config, model, model_metrics)
             if is_train:
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -250,6 +371,16 @@ def train_or_eval_epoch(
             targets_are_aligned,
             sequence_loss=float(metrics["loss"].item()),
         )
+        if use_ncm_blocks:
+            batch_extra.update(
+                {
+                    "coarse_loss": float(metrics["coarse_loss"].item()),
+                    "coarse_accuracy": float(metrics["coarse_accuracy"]),
+                    "second_char_loss": float(metrics["second_char_loss"].item()),
+                    "second_char_accuracy": float(metrics["second_char_accuracy"]),
+                    "ncm_total_loss": float(metrics["total_loss"].item()),
+                }
+            )
         for key, value in batch_extra.items():
             extra_totals[key] = extra_totals.get(key, 0.0) + float(value)
     averaged = {key: value / num_steps for key, value in totals.items()}

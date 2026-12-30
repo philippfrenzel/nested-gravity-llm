@@ -244,5 +244,139 @@ class ChatApplicationTests(unittest.TestCase):
         self.assertEqual(plain, {"completion": "eeee"})
 
 
+class NcmChatGenerationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        config_path = root / "tiny_ncm.yaml"
+        config_path.write_text(
+            "\n".join(
+                [
+                    "model: nested_gravity_ncm",
+                    "task: text",
+                    "embedding_dim: 16",
+                    "hidden_dim: 16",
+                    "gravity_dim: 4",
+                    "num_centers: 2",
+                    "local_window: 4",
+                    "epochs: 1",
+                    "batch_size: 4",
+                    "steps_per_epoch: 2",
+                    "val_steps: 1",
+                    "text_sequence_length: 16",
+                    f"text_path: '{CORPUS}'",
+                    f"output_root: '{root}'",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        cls.checkpoint = root / "tiny_ncm.pt"
+        argv = ["train.py", "--config", str(config_path), "--checkpoint-path", str(cls.checkpoint)]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+            train.main()
+
+    def force_blocks(self, generator, char_pairs):
+        """Make forward_block emit predetermined (first, second) pairs and record contexts."""
+        contexts = []
+        queue = [(generator.tokenizer.stoi[a], generator.tokenizer.stoi[b]) for a, b in char_pairs]
+
+        def fake_forward_block(context):
+            contexts.append(generator.tokenizer.decode(context[0].tolist()))
+            first_id, second_id = queue.pop(0) if queue else (0, 0)
+            first_logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+            second_logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+            coarse_logits = torch.zeros(1, context.size(1), 4)
+            first_logits[0, -1, first_id] = 5.0
+            second_logits[0, -1, second_id] = 5.0
+            return {
+                "first_logits": first_logits,
+                "second_logits": second_logits,
+                "coarse_logits": coarse_logits,
+                "predicted_coarse": coarse_logits.argmax(dim=-1),
+            }
+
+        return mock.patch.object(generator.model, "forward_block", side_effect=fake_forward_block), contexts
+
+    def test_ncm_block_generation_order_call_counts_odd_length_and_context_window(self):
+        generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=5, top_k=1)
+        pairs = [("a", "b"), ("c", "d"), ("e", "f")]
+
+        with (
+            mock.patch.object(generator.config, "max_sequence_length", 5),
+            mock.patch.object(generator.model, "forward", side_effect=AssertionError("single-step forward must not run")),
+        ):
+            patch_even, contexts_even = self.force_blocks(generator, pairs)
+            with patch_even:
+                even = generator.generate("Der ", context={"max_new_tokens": 4})
+
+            patch_odd, contexts_odd = self.force_blocks(generator, pairs)
+            with patch_odd:
+                odd = generator.generate("Der ")
+
+            patch_one, contexts_one = self.force_blocks(generator, pairs)
+            with patch_one:
+                single = generator.generate("Der ", context={"max_new_tokens": 1})
+
+        self.assertEqual(even, "abcd")
+        self.assertEqual(contexts_even, ["Der ", "er ab"])
+        self.assertEqual(odd, "abcde")
+        self.assertEqual(contexts_odd, ["Der ", "er ab", " abcd"])
+        self.assertEqual(single, "a")
+        self.assertEqual(contexts_one, ["Der "])
+
+    def test_ncm_allowed_characters_masks_both_positions_before_top_k(self):
+        for top_k in (1, 10):
+            with self.subTest(top_k=top_k):
+                generator = TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=5, top_k=top_k)
+                stoi = generator.tokenizer.stoi
+
+                def biased_blocks(context):
+                    first_logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+                    second_logits = torch.zeros(1, context.size(1), generator.config.vocab_size)
+                    coarse_logits = torch.zeros(1, context.size(1), 4)
+                    first_logits[0, -1, stoi["r"]] = 100.0
+                    first_logits[0, -1, stoi["a"]] = 2.0
+                    first_logits[0, -1, stoi["e"]] = 1.0
+                    second_logits[0, -1, stoi["n"]] = 100.0
+                    second_logits[0, -1, stoi[" "]] = 2.0
+                    second_logits[0, -1, stoi["e"]] = 1.0
+                    return {
+                        "first_logits": first_logits,
+                        "second_logits": second_logits,
+                        "coarse_logits": coarse_logits,
+                        "predicted_coarse": coarse_logits.argmax(dim=-1),
+                    }
+
+                with mock.patch.object(generator.model, "forward_block", side_effect=biased_blocks):
+                    constrained = generator.generate("Der ", context={"allowed_characters": "ae "})
+                    unconstrained = generator.generate("Der ")
+
+                self.assertEqual(len(constrained), 5)
+                self.assertTrue(set(constrained).issubset({"a", "e", " "}))
+                if top_k == 1:
+                    self.assertEqual(constrained, "a a a")
+                    self.assertEqual(unconstrained, "rnrnr")
+
+    def test_ncm_reloading_reproduces_top_one_completion(self):
+        plain = [
+            TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=5, top_k=1).generate("Es war einmal")
+            for _ in range(2)
+        ]
+        constrained = [
+            TextGenerator(self.checkpoint, temperature=0.2, max_new_tokens=5, top_k=1).generate(
+                "Es war einmal", context={"allowed_characters": "ae "}
+            )
+            for _ in range(2)
+        ]
+
+        self.assertEqual(len(plain[0]), 5)
+        self.assertEqual(plain[0], plain[1])
+        self.assertEqual(len(constrained[0]), 5)
+        self.assertTrue(set(constrained[0]).issubset({"a", "e", " "}))
+        self.assertEqual(constrained[0], constrained[1])
+
+
 if __name__ == "__main__":
     unittest.main()

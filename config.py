@@ -59,6 +59,7 @@ class ExperimentConfig:
     bridge_strength: float = 1.0
     use_repulsion: bool = False
     normalize_local_force: bool = False
+    use_ncm_blocks: bool = False
     output_root: str = "outputs"
     config_path: Optional[str] = None
     checkpoint_path: Optional[str] = None
@@ -127,6 +128,12 @@ def build_config(args: Any) -> ExperimentConfig:
         config.use_local_gravity = True
         config.use_nesting = True
         config.use_nested_bridges = True
+    elif config.model == "nested_gravity_ncm":
+        config.use_local_gravity = True
+        config.use_nesting = True
+        config.use_ncm_blocks = True
+    if (config.model == "nested_gravity_ncm" or config.use_ncm_blocks) and config.task != "text":
+        raise ValueError(f"Model 'nested_gravity_ncm' is only supported for task='text', got task='{config.task}'")
     return config
 
 

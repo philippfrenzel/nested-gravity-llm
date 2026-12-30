@@ -110,6 +110,79 @@ class ShapeTests(unittest.TestCase):
 
         self.assertTrue(torch.equal(force, torch.full((1, 2), 3.0)))
 
+    def test_ncm_blocks_shapes_metrics_traces_and_parameter_compatibility(self):
+        torch.manual_seed(0)
+        tokens = torch.randint(0, 16, (2, 10))
+        kwargs = dict(vocab_size=16, embedding_dim=32, hidden_dim=32, gravity_dim=8, num_centers=4, local_window=4)
+        plain = NestedGravitationalLM(**kwargs)
+        ncm = NestedGravitationalLM(**kwargs, use_ncm_blocks=True)
+
+        self.assertFalse(plain.use_ncm_blocks)
+        with self.assertRaises(ValueError):
+            plain.forward_block(tokens)
+
+        added_keys = set(ncm.state_dict()) - set(plain.state_dict())
+        self.assertEqual(
+            added_keys,
+            {
+                "coarse_head.weight",
+                "coarse_head.bias",
+                "coarse_embedding.weight",
+                "second_output_projection.weight",
+                "second_output_projection.bias",
+            },
+        )
+        self.assertEqual(set(plain.state_dict()) - set(ncm.state_dict()), set())
+
+        ncm.eval()
+        with torch.no_grad():
+            normal_logits, normal_metrics = ncm(tokens, return_metrics=True)
+            block_outputs, block_metrics = ncm.forward_block(tokens, return_metrics=True)
+
+        self.assertEqual(tuple(normal_logits.shape), (2, 10, 16))
+        self.assertEqual(tuple(block_outputs["first_logits"].shape), (2, 10, 16))
+        self.assertEqual(tuple(block_outputs["second_logits"].shape), (2, 10, 16))
+        self.assertEqual(tuple(block_outputs["coarse_logits"].shape), (2, 10, 4))
+        self.assertEqual(tuple(block_outputs["predicted_coarse"].shape), (2, 10))
+        self.assertTrue(torch.equal(block_outputs["predicted_coarse"], block_outputs["coarse_logits"].argmax(dim=-1)))
+        self.assertTrue(torch.allclose(normal_logits, block_outputs["first_logits"], atol=1e-6))
+        self.assertEqual(set(normal_metrics), set(block_metrics))
+        self.assertEqual(len(ncm.latest_trace["positions"]), 10)
+        self.assertEqual(len(ncm.latest_trace["assignments"]), 10)
+        self.assertEqual(tuple(ncm.center_values.shape), (4, 32))
+
+        ncm.train()
+        ncm.forward_block(tokens)
+        self.assertEqual(tuple(ncm.center_values.shape), (4, 32))
+
+    def test_ncm_predicted_coarse_code_changes_both_character_distributions(self):
+        torch.manual_seed(0)
+        tokens = torch.randint(0, 16, (2, 6))
+        model = NestedGravitationalLM(
+            vocab_size=16,
+            embedding_dim=16,
+            hidden_dim=16,
+            gravity_dim=8,
+            num_centers=4,
+            local_window=4,
+            use_ncm_blocks=True,
+        ).eval()
+
+        with torch.no_grad():
+            model.coarse_head.weight.zero_()
+            model.coarse_embedding.weight.copy_(torch.arange(64, dtype=torch.float32).reshape(4, 16) * 0.25)
+
+            model.coarse_head.bias.copy_(torch.tensor([5.0, 0.0, 0.0, 0.0]))
+            out_code_0 = model.forward_block(tokens)
+
+            model.coarse_head.bias.copy_(torch.tensor([0.0, 5.0, 0.0, 0.0]))
+            out_code_1 = model.forward_block(tokens)
+
+        self.assertTrue((out_code_0["predicted_coarse"] == 0).all().item())
+        self.assertTrue((out_code_1["predicted_coarse"] == 1).all().item())
+        self.assertFalse(torch.allclose(out_code_0["first_logits"], out_code_1["first_logits"]))
+        self.assertFalse(torch.allclose(out_code_0["second_logits"], out_code_1["second_logits"]))
+
 
 if __name__ == "__main__":
     unittest.main()
