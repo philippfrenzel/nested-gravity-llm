@@ -11,16 +11,18 @@ from unittest import mock
 import numpy as np
 import torch
 
-from config import build_config, set_seed
+from config import ExperimentConfig, build_config, set_seed
 from data.text_data import CharacterTextDataset
 from data.synthetic import generate_associative_recall_batch, generate_brackets_batch, generate_copy_batch
 from models import NestedGravitationalLM
 from train import (
     build_ncm_pair_targets,
     build_whitespace_lookup,
+    experiment_name,
     extra_task_metrics,
     get_batch,
     main,
+    make_model,
     parse_args,
     sequence_metrics,
     train_or_eval_epoch,
@@ -360,6 +362,51 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(tuple(pairs["coarse_targets"].shape), (2, 1))
         self.assertTrue(pairs["first_mask"].all().item())
         self.assertFalse(pairs["pair_mask"].any().item())
+
+    def test_ncm_model_selection_is_opt_in_and_text_only(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+
+        default_config = build_config(SimpleNamespace())
+        cinderella_config = build_config(SimpleNamespace(config=str(profile)))
+        self.assertFalse(default_config.use_ncm_blocks)
+        self.assertEqual(cinderella_config.model, "nested_gravity")
+        self.assertFalse(cinderella_config.use_ncm_blocks)
+
+        ncm_config = build_config(SimpleNamespace(config=str(profile), model="nested_gravity_ncm"))
+        self.assertEqual(ncm_config.model, "nested_gravity_ncm")
+        self.assertEqual(ncm_config.task, "text")
+        self.assertTrue(ncm_config.use_local_gravity)
+        self.assertTrue(ncm_config.use_nesting)
+        self.assertTrue(ncm_config.use_ncm_blocks)
+        self.assertEqual(experiment_name(ncm_config), "nested_gravity_ncm_text_char")
+
+        model = make_model(ncm_config)
+        self.assertIsInstance(model, NestedGravitationalLM)
+        self.assertTrue(model.use_ncm_blocks)
+
+        for unsupported_task in ("copy", "associative_recall", "brackets", "specialist"):
+            with self.subTest(task=unsupported_task):
+                with self.assertRaisesRegex(ValueError, "text"):
+                    build_config(SimpleNamespace(model="nested_gravity_ncm", task=unsupported_task))
+                direct_config = ExperimentConfig(model="nested_gravity_ncm", task=unsupported_task, use_ncm_blocks=True)
+                with self.assertRaisesRegex(ValueError, "text"):
+                    make_model(direct_config)
+
+    def test_existing_model_state_dict_loads_strictly_without_ncm_parameters(self):
+        profile = Path(__file__).resolve().parents[1] / "configs" / "cinderella.yaml"
+        config = build_config(SimpleNamespace(config=str(profile)))
+        legacy_dict = config.to_dict()
+        legacy_dict.pop("use_ncm_blocks")
+
+        restored_config = ExperimentConfig(**legacy_dict)
+        self.assertFalse(restored_config.use_ncm_blocks)
+
+        source = make_model(restored_config)
+        state = source.state_dict()
+        self.assertFalse(any(key.startswith(("coarse_", "second_output_projection")) for key in state))
+
+        reloaded = make_model(restored_config)
+        reloaded.load_state_dict(state, strict=True)
 
 
 if __name__ == "__main__":

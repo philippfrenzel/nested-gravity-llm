@@ -38,6 +38,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def make_model(config) -> nn.Module:
+    if (config.model == "nested_gravity_ncm" or getattr(config, "use_ncm_blocks", False)) and config.task != "text":
+        raise ValueError(f"Model 'nested_gravity_ncm' is only supported for task='text', got task='{config.task}'")
     kwargs = config.to_dict()
     if config.model in {
         "nested_gravity",
@@ -46,7 +48,10 @@ def make_model(config) -> nn.Module:
         "gru_only",
         "nested_gravity_repulsion",
         "nested_gravity_bridges",
+        "nested_gravity_ncm",
     }:
+        if config.model == "nested_gravity_ncm":
+            kwargs["use_ncm_blocks"] = True
         return NestedGravitationalLM(**kwargs)
     if config.model == "gru":
         return GRULanguageModel(**kwargs)
