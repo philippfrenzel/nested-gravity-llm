@@ -144,6 +144,52 @@ def align_for_loss(
     return logits[:, :-1], targets[:, 1:], target_mask[:, 1:]
 
 
+def build_whitespace_lookup(vocab: Iterable[str]) -> torch.Tensor:
+    """Boolean mask marking whitespace tokens in a character vocabulary."""
+    return torch.tensor([ch.isspace() for ch in vocab], dtype=torch.bool)
+
+
+def build_ncm_pair_targets(
+    targets: torch.Tensor,
+    target_mask: torch.Tensor,
+    whitespace_lookup: torch.Tensor,
+    targets_are_aligned: bool = True,
+) -> Dict[str, torch.Tensor]:
+    """Pair consecutive shifted targets within each row and encode their whitespace pattern.
+
+    Coarse codes pack (first_is_space, second_is_space) into 0..3:
+    0 = non-space + non-space, 1 = non-space + space,
+    2 = space + non-space, 3 = space + space.
+    The last position of each row remains valid in `first_mask` but has `pair_mask=False`.
+    """
+    if targets_are_aligned:
+        first_targets = targets
+        first_mask = target_mask.to(dtype=torch.bool)
+    else:
+        first_targets = targets[:, 1:]
+        first_mask = target_mask[:, 1:].to(dtype=torch.bool)
+
+    second_targets = torch.zeros_like(first_targets)
+    coarse_targets = torch.zeros_like(first_targets)
+    pair_mask = torch.zeros_like(first_mask, dtype=torch.bool)
+
+    if first_targets.size(1) > 1:
+        lookup = whitespace_lookup.to(device=first_targets.device, dtype=torch.bool)
+        second_targets[:, :-1] = first_targets[:, 1:]
+        pair_mask[:, :-1] = first_mask[:, :-1] & first_mask[:, 1:]
+        first_is_space = lookup[first_targets[:, :-1]].to(dtype=torch.long)
+        second_is_space = lookup[second_targets[:, :-1]].to(dtype=torch.long)
+        coarse_targets[:, :-1] = first_is_space * 2 + second_is_space
+
+    return {
+        "first_targets": first_targets,
+        "first_mask": first_mask,
+        "second_targets": second_targets,
+        "coarse_targets": coarse_targets,
+        "pair_mask": pair_mask,
+    }
+
+
 def extra_task_metrics(
     config,
     logits: torch.Tensor,

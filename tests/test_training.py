@@ -15,7 +15,16 @@ from config import build_config, set_seed
 from data.text_data import CharacterTextDataset
 from data.synthetic import generate_associative_recall_batch, generate_brackets_batch, generate_copy_batch
 from models import NestedGravitationalLM
-from train import extra_task_metrics, get_batch, main, parse_args, sequence_metrics, train_or_eval_epoch
+from train import (
+    build_ncm_pair_targets,
+    build_whitespace_lookup,
+    extra_task_metrics,
+    get_batch,
+    main,
+    parse_args,
+    sequence_metrics,
+    train_or_eval_epoch,
+)
 
 
 class TrainingTests(unittest.TestCase):
@@ -290,6 +299,67 @@ class TrainingTests(unittest.TestCase):
         for flag in ("text_anchor_fraction: 1.0", "normalize_local_force: true"):
             with self.subTest(flag=flag):
                 self.assertFalse(torch.equal(trained_weights(flag), baseline))
+
+    def test_ncm_pair_targets_cover_all_whitespace_patterns_and_boundary_masks(self):
+        vocab = ["\n", " ", "a", "b"]
+        stoi = {ch: idx for idx, ch in enumerate(vocab)}
+        whitespace_lookup = build_whitespace_lookup(vocab)
+
+        self.assertEqual(whitespace_lookup.dtype, torch.bool)
+        self.assertEqual(whitespace_lookup.tolist(), [True, True, False, False])
+
+        # Two shifted sequences from raw texts "bab \na" and "b a  b".
+        raw = torch.tensor(
+            [
+                [stoi[ch] for ch in "bab \na"],
+                [stoi[ch] for ch in "b a  b"],
+            ],
+            dtype=torch.long,
+        )
+        targets = raw[:, 1:]
+        target_mask = torch.ones_like(targets, dtype=torch.bool)
+
+        pairs = build_ncm_pair_targets(targets, target_mask, whitespace_lookup, targets_are_aligned=True)
+
+        self.assertTrue(torch.equal(pairs["first_targets"], targets))
+        self.assertTrue(torch.equal(pairs["first_mask"], target_mask))
+        # Last column stays valid for first char, but has no pair (never crosses row ends).
+        self.assertTrue(pairs["first_mask"][:, -1].all().item())
+        self.assertEqual(
+            pairs["pair_mask"].tolist(),
+            [
+                [True, True, True, True, False],
+                [True, True, True, True, False],
+            ],
+        )
+        # Offset check: for prefix ending at inputs[:, t], second target is raw[:, t + 2].
+        self.assertTrue(torch.equal(pairs["second_targets"][:, :-1], raw[:, 2:]))
+        # Pattern encoding: 0=non-space+non-space, 1=non-space+space, 2=space+non-space, 3=space+space.
+        self.assertEqual(
+            pairs["coarse_targets"][:, :-1].tolist(),
+            [
+                [0, 1, 3, 2],
+                [2, 1, 3, 2],
+            ],
+        )
+
+        # Masking one target invalidates both pairs that include it.
+        masked = target_mask.clone()
+        masked[0, 2] = False
+        masked_pairs = build_ncm_pair_targets(targets, masked, whitespace_lookup, targets_are_aligned=True)
+        self.assertEqual(masked_pairs["pair_mask"][0].tolist(), [True, False, False, True, False])
+
+    def test_ncm_pair_targets_produce_no_complete_pair_for_single_target(self):
+        whitespace_lookup = build_whitespace_lookup([" ", "a"])
+        targets = torch.tensor([[1], [0]], dtype=torch.long)
+        target_mask = torch.ones_like(targets, dtype=torch.bool)
+
+        pairs = build_ncm_pair_targets(targets, target_mask, whitespace_lookup, targets_are_aligned=True)
+
+        self.assertEqual(tuple(pairs["second_targets"].shape), (2, 1))
+        self.assertEqual(tuple(pairs["coarse_targets"].shape), (2, 1))
+        self.assertTrue(pairs["first_mask"].all().item())
+        self.assertFalse(pairs["pair_mask"].any().item())
 
 
 if __name__ == "__main__":
